@@ -226,9 +226,12 @@ func TestWriteMediumRejects(t *testing.T) {
 	// No sink at all.
 	observedMustReject(t, js.Global().Call("tboxWriteMedium",
 		writeMediumFixtureRef, writeMediumOpts(t, true), js.Value{}), "sink")
-	// Verification on but no trust root.
+	// Verification on, but the ref is a tag: nothing pins the manifest.
 	observedMustReject(t, js.Global().Call("tboxWriteMedium",
-		writeMediumFixtureRef, js.Global().Get("JSON").Call("parse", `{"insecureSkipVerify":false}`), sink), "trustRoot")
+		writeMediumFixtureRef, js.Global().Get("JSON").Call("parse", `{"insecureSkipVerify":false}`), sink), "digest-pinned")
+	// A Sigstore option is refused: the browser engine cannot check it.
+	observedMustReject(t, js.Global().Call("tboxWriteMedium",
+		writeMediumFixtureRef, js.Global().Get("JSON").Call("parse", `{"trustRoot":"{}"}`), sink), "no Sigstore verifier")
 	// Aborted before start.
 	ctrl := js.Global().Get("AbortController").New()
 	ctrl.Call("abort")

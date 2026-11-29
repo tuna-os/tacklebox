@@ -1,3 +1,9 @@
+//go:build !js
+
+// Sigstore verification is native-only: sigstore-go pulls grpc, rekor and
+// protobuf, which tripled tbox.wasm past the 25 MiB Workers asset limit. The
+// browser authenticates a medium by its pinned digest instead (pin.go).
+
 package medium
 
 import (
