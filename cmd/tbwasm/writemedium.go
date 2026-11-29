@@ -5,11 +5,8 @@ package main
 import (
 	"context"
 	"fmt"
-	"regexp"
-	"strings"
 	"syscall/js"
 
-	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/tuna-os/tacklebox/internal/medium"
 	"github.com/tuna-os/tacklebox/internal/oci"
 )
@@ -19,15 +16,16 @@ import (
 // memory the same way per-call Go buffers did (see opfsArena.Put).
 const writeStaging = 1 << 20
 
-// ref is a registry reference ("example.com/org/name:tag" or
-// "example.com/org/name@sha256:..."). An OCI layout directory cannot be
-// named from the browser; serve its blobs over HTTP instead.
+// ref is a registry reference pinned by digest
+// ("example.com/org/name@sha256:..."); a tag-only reference is refused unless
+// opts.insecureSkipVerify is set. An OCI layout directory cannot be named
+// from the browser; serve its blobs over HTTP instead.
 //
-// opts is { insecureSkipVerify?: bool, trustRoot?: string|object,
-// identityRegexp?: string, issuer?: string, signal?: AbortSignal }.
-// trustRoot is the Sigstore trusted root JSON (string, or an object that
-// stringifies to it). identityRegexp defaults to the tuna-os CI workflow
-// pattern; issuer defaults to medium.DefaultIssuer.
+// opts is { insecureSkipVerify?: bool, signal?: AbortSignal }. The browser
+// engine has no Sigstore verifier (it would not fit the 25 MiB asset limit):
+// the page authenticates the image by the digest its catalog pins, served
+// from the same origin as this engine. trustRoot, identityRegexp and issuer
+// are refused so that nobody believes a signature was checked here.
 //
 // sink is either a FileSystemWritableFileStream (write/close, with
 // optional truncate/abort) or a FileSystemFileHandle
@@ -69,7 +67,7 @@ func writeMediumRun(ref string, opts, sinkArg js.Value) (any, error) {
 	cl := oci.NewClient(base)
 	src := &medium.RegistrySource{Client: cl, Ref: ociRef, Pin: pin}
 
-	v, err := writeMediumVerifier(opts, cl, ociRef.Repo)
+	v, err := writeMediumVerifier(opts, pin)
 	if err != nil {
 		return nil, err
 	}
@@ -112,64 +110,19 @@ func emitWriteProgress(done, total int64) {
 	}
 }
 
-func writeMediumVerifier(opts js.Value, cl *oci.Client, repo string) (medium.Verifier, error) {
+func writeMediumVerifier(opts js.Value, pin string) (medium.Verifier, error) {
+	for _, key := range []string{"trustRoot", "identityRegexp", "issuer"} {
+		if t := opts.Get(key).Type(); t != js.TypeUndefined && t != js.TypeNull {
+			return nil, fmt.Errorf("tboxWriteMedium: opts.%s is not supported: the browser engine has no Sigstore verifier; pin the image by digest (ref@sha256:...)", key)
+		}
+	}
 	if optBool(opts, "insecureSkipVerify") {
 		return medium.InsecureSkipVerifier{}, nil
 	}
-	tr := optJSON(opts, "trustRoot")
-	if tr == "" {
-		return nil, fmt.Errorf("tboxWriteMedium needs opts.trustRoot with the Sigstore trusted root JSON (or insecureSkipVerify:true)")
+	if pin == "" {
+		return nil, fmt.Errorf("tboxWriteMedium needs a digest-pinned ref (name@sha256:...) or opts.insecureSkipVerify:true")
 	}
-	roots, err := root.NewTrustedRootFromJSON([]byte(tr))
-	if err != nil {
-		return nil, fmt.Errorf("tboxWriteMedium trustRoot: %w", err)
-	}
-	idRe := optString(opts, "identityRegexp", medium.DefaultIdentityRegexp)
-	re, err := regexp.Compile(idRe)
-	if err != nil {
-		return nil, fmt.Errorf("tboxWriteMedium identityRegexp: %w", err)
-	}
-	sig, att := medium.RegistryBundles(cl, repo)
-	return &medium.CosignVerifier{
-		Roots:            roots,
-		IdentityRegexp:   re,
-		Issuer:           optString(opts, "issuer", medium.DefaultIssuer),
-		FetchSignature:   sig,
-		FetchAttestation: att,
-	}, nil
-}
-
-// optString reads a string option, defaulting when absent. Non-string,
-// non-absent values are rejected so a typo like {trustRoot: 42} fails
-// loudly instead of silently verifying nothing.
-func optString(opts js.Value, key, def string) string {
-	v := opts.Get(key)
-	switch v.Type() {
-	case js.TypeUndefined, js.TypeNull:
-		return def
-	case js.TypeString:
-		return v.String()
-	default:
-		return "\x00invalid"
-	}
-}
-
-// optJSON reads a string-or-object option as a JSON string.
-func optJSON(opts js.Value, key string) string {
-	v := opts.Get(key)
-	switch v.Type() {
-	case js.TypeUndefined, js.TypeNull:
-		return ""
-	case js.TypeString:
-		return strings.TrimSpace(v.String())
-	case js.TypeObject:
-		if v.IsNull() {
-			return ""
-		}
-		return js.Global().Get("JSON").Call("stringify", v).String()
-	default:
-		return ""
-	}
+	return medium.PinnedDigestVerifier{Digest: pin}, nil
 }
 
 func optBool(opts js.Value, key string) bool {

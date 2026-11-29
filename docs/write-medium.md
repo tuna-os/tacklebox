@@ -55,24 +55,28 @@ A sibling repository that calls the workflow has another identity, so its client
 
 The second is a receipt attestation: a DSSE/in-toto envelope with predicate type `https://tunaos.dev/installer/receipt/v1`. Its `receiptDigest` must equal the manifest annotation `org.tunaos.installer.receipt-sha256`. Both bundles use the bundle JSON format of Sigstore. A registry exposes them as referrers of the image digest: each referrer is a manifest with the bundle as a layer. A registry with no referrers API (ghcr.io) has the index under the tag `sha256-<hex>`. A layout directory carries them as `<hex>.sigstore.json` and `<hex>.attestation.sigstore.json` sidecars.
 
-Sigstore-go needs a vendored in-toto-golang: the upstream unix build tag also matches wasm, but it calls a syscall that wasm lacks. `third_party/in-toto-golang` carries the two-line patch, and `verify-vendor.sh` guards it against drift.
+This Sigstore check runs in the native CLI only. The browser build leaves it out (see below).
 
 ## Browser (`tboxWriteMedium`, for iso-builder)
 
-The same fetch/verify/hash path runs in the browser for the Media Writer.
+The same fetch and hash path runs in the browser for the Media Writer.
 The iso-builder session consumes this signature. It is the only JS entry point that writes a medium.
 
 ```js
 result = await tboxWriteMedium(ref, opts, sink)
-// ref:  "example.com/org/name:tag" or "example.com/org/name@sha256:..."
-// opts: { insecureSkipVerify?, trustRoot?, identityRegexp?, issuer?,
-//         signal? }
+// ref:  "example.com/org/name@sha256:..." (a tag needs insecureSkipVerify)
+// opts: { insecureSkipVerify?, signal? }
 // sink: a FileSystemWritableFileStream (write/close, optional
 //         truncate/abort) or a FileSystemFileHandle
 //         (createWritable/getFile)
 ```
 
-An OCI layout needs HTTP in the browser: a caller cannot name a directory, so serve its blobs over HTTP instead. `trustRoot` holds the trusted root JSON of Sigstore. Pass a string, or an object that stringifies to one. `identityRegexp` uses the tuna-os workflow pattern by default, `issuer` uses `https://token.actions.githubusercontent.com`.
+An OCI layout needs HTTP in the browser: a caller cannot name a directory, so serve its blobs over HTTP instead.
+
+The browser engine has no Sigstore verifier. sigstore-go and its dependencies (grpc, rekor, protobuf) made `tbox.wasm` 39.6 MiB, more than the 25 MiB limit for a Workers asset. Without them it is 15 MiB.
+
+In the browser, the trust anchor is the catalog that pins the manifest digest, and the same origin serves the catalog and the engine. A signature check there adds no trust that is independent of that origin. So the engine accepts only the manifest that the ref pins (`PinnedDigestVerifier`). It refuses a tag unless `insecureSkipVerify` is set. It also refuses `trustRoot`, `identityRegexp` and `issuer`, so that no caller thinks that the engine checked a signature.
+
 `signal` is an AbortSignal that cancels the write.
 `tboxReset` keeps its existing between-operations semantics: the call rejects a reset while a write runs; it never cancels the write.
 
