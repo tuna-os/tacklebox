@@ -14,6 +14,12 @@ const pureTestDTB = "\xd0\x0d\xfe\xedSYNTH-PURE-DTB"
 // and returns the authored ISO.
 func buildPureISO(t *testing.T, platform string, extraFiles map[string]string) []byte {
 	t.Helper()
+	return buildPureISOLabel(t, platform, "X13S_LIVE", extraFiles)
+}
+
+// buildPureISOLabel is buildPureISO with a caller-chosen volume label.
+func buildPureISOLabel(t *testing.T, platform, label string, extraFiles map[string]string) []byte {
+	t.Helper()
 	files := map[string]string{
 		"usr/lib/systemd/boot/efi/systemd-bootaa64.efi": "MZ-SYNTH-SDBOOT-AA64-EFI",
 		"etc/os-release": "NAME=\"Bonito\"\nPRETTY_NAME=\"Bonito\"\n",
@@ -30,7 +36,7 @@ func buildPureISO(t *testing.T, platform string, extraFiles map[string]string) [
 		Image:    "tuna-os/x13s:gnome",
 		Registry: srv.URL,
 		Platform: platform,
-		Label:    "X13S_LIVE",
+		Label:    label,
 		Initrd:   initrd,
 		Workdir:  filepath.Join(tmp, "work"),
 		Sink: NewSinkWriter(func(chunk []byte) error {
@@ -104,5 +110,13 @@ func TestPureLiveEntryKargsDByPlatform(t *testing.T) {
 				t.Errorf("options should end with the image's kargs.d for %s (%q):\n%s", tc.platform, tc.want, entry)
 			}
 		})
+	}
+}
+
+func TestPureLiveEntryEscapesLabelSpace(t *testing.T) {
+	entry := liveEntry(t, buildPureISOLabel(t, "linux/amd64", "Tuna OS", nil))
+	want := "root=tbox:CDLABEL=Tuna\\x20OS "
+	if !strings.Contains(entry, want) {
+		t.Errorf("a label with a space must reach the live entry as \\x20, want %q in:\n%s", want, entry)
 	}
 }
