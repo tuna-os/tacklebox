@@ -216,7 +216,19 @@ if [[ "${TBOX_FLATPAK_PREINSTALL:-1}" != "0" ]] && command -v flatpak >/dev/null
 
 		runtimes_before="$(flatpak list --system --runtime --columns=ref 2>/dev/null | sort || true)"
 		preinstall_rc=0
-		flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
+		# A customize container has no X11 and no session bus, so libdbus
+		# fails with "Cannot autolaunch D-Bus without X11 $DISPLAY"
+		# (tunaOS#4506). Give flatpak a private session bus when the
+		# image has dbus-run-session; otherwise point it at a bus address
+		# that is explicitly absent, which stops the autolaunch attempt.
+		if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v dbus-run-session >/dev/null; then
+			dbus-run-session -- flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
+		elif [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+			DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent/tbox-no-session-bus" \
+				flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
+		else
+			flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
+		fi
 
 		case "${machine_id_state}" in
 		absent) rm -f /etc/machine-id ;;
