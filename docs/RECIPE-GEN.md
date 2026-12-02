@@ -46,7 +46,7 @@ Each `bootable_environments` entry supports:
 | `desktop`, `backend` | string | Optional full-recipe settings; passed through. |
 | `skip_initramfs_rebuild` | boolean | Optional; passed through. Enable only for images already shipping the required modules. |
 | `live_customize` | array of strings | Optional script paths; passed through. Relative paths resolve from the generated recipe's directory when building, so keep it beside the input or adjust paths. |
-| `remora` | string or object | Optional manifest path/URL or inline manifest; passed through as JSON. |
+| `remora` | string or object | Not supported yet: `tacklebox build` rejects recipes that set it, because `remora apply` accepts no manifest (see tuna-os/tacklebox#508). |
 
 `shared_store` supports these optional fields:
 
