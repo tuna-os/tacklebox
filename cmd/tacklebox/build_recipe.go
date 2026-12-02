@@ -48,16 +48,18 @@ func loadBuildRecipe(recipePath string) (recipe.MediaRecipe, []*install.RemoraMa
 		}
 	}
 
-	// Resolve remora manifests (if any) against the recipe directory.
-	// Inline manifests are validated for well-formedness; path/URL forms
-	// are resolved to absolute paths and checked for existence.
+	// The remora field is not supported yet: `remora apply` takes no manifest
+	// argument, so the build step would fail after the image pull. Reject it
+	// up front. See https://github.com/tuna-os/tacklebox/issues/508.
 	remoraManifests := make([]*install.RemoraManifest, len(r.BootableEnvironments))
 	for i := range r.BootableEnvironments {
-		rm, err := resolveRemora(r.BootableEnvironments[i], recipeDir)
-		if err != nil {
-			return recipe.MediaRecipe{}, nil, fmt.Errorf("remora for env %s: %w", r.BootableEnvironments[i].ID, err)
+		raw := strings.TrimSpace(string(r.BootableEnvironments[i].Remora))
+		if raw == "" || raw == "null" || raw == `""` {
+			continue
 		}
-		remoraManifests[i] = rm
+		return recipe.MediaRecipe{}, nil, fmt.Errorf("remora for env %s: the remora field is not supported yet "+
+			"(remora apply does not accept a manifest); remove it from the recipe, see https://github.com/tuna-os/tacklebox/issues/508",
+			r.BootableEnvironments[i].ID)
 	}
 
 	return r, remoraManifests, nil

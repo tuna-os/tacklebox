@@ -23,9 +23,9 @@ func TestLoadBuildRecipeResolution(t *testing.T) {
 		}
 	}
 	r := recipe.MediaRecipe{Size: "32G", BootableEnvironments: []recipe.BootableEnvironment{
-		{ID: "relative", LiveCustomize: []string{"customize.sh"}, Remora: json.RawMessage(`"remora.json"`)},
-		{ID: "absolute", LiveCustomize: []string{script}, Remora: json.RawMessage(`"https://example.com/remora.json"`)},
-		{ID: "inline", Remora: json.RawMessage(`{"packages":["vim"]}`)},
+		{ID: "relative", LiveCustomize: []string{"customize.sh"}},
+		{ID: "absolute", LiveCustomize: []string{script}},
+		{ID: "inline"},
 		{ID: "empty"},
 	}}
 	data, err := json.Marshal(r)
@@ -45,7 +45,7 @@ func TestLoadBuildRecipeResolution(t *testing.T) {
 			t.Errorf("scripts: %v", env.LiveCustomize)
 		}
 	}
-	if len(manifests) != 4 || manifests[0].Path != manifest || manifests[1].Path != "https://example.com/remora.json" || manifests[2] == nil || manifests[3] != nil {
+	if len(manifests) != 4 || manifests[0] != nil || manifests[1] != nil || manifests[2] != nil || manifests[3] != nil {
 		t.Fatalf("manifest alignment: %+v", manifests)
 	}
 }
@@ -57,7 +57,8 @@ func TestLoadBuildRecipeValidationOrder(t *testing.T) {
 		{"size", `{"bootable_environments":[{"id":"a"}]}`, "missing size"},
 		{"layout", `{"size":"32G","shared_store":{"dedup_layout":"invalid"},"bootable_environments":[{"id":"a","live_customize":["missing"]}]}`, "dedup_layout"},
 		{"script", `{"size":"32G","bootable_environments":[{"id":"a","live_customize":["missing"],"remora":"missing"}]}`, "live_customize script for env a"},
-		{"remora", `{"size":"32G","bootable_environments":[{"id":"a","remora":"missing"}]}`, "remora for env a"},
+		{"remora", `{"size":"32G","bootable_environments":[{"id":"a","remora":"missing"}]}`, "not supported yet"},
+		{"remora inline", `{"size":"32G","bootable_environments":[{"id":"a","remora":{"packages":["vim"]}}]}`, "remora for env a"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "recipe.json")
