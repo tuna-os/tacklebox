@@ -51,6 +51,7 @@ is left untouched.
 
 func init() {
 	updateCmd.Flags().BoolP("verbose", "v", false, "Stream subprocess output and command traces")
+	updateCmd.Flags().Bool("allow-fixed-disk", false, "Allow a /dev/* TARGET that is not removable (loop devices, internal disks)")
 	updateCmd.Flags().BoolP("yes", "y", false, "Skip destructive confirmation")
 	updateCmd.Flags().Int("parallel-install", 1, "Max concurrent bootc installs (experimental)")
 	rootCmd.AddCommand(updateCmd)
@@ -84,6 +85,12 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	}
 
 	assumeYes, _ := cmd.Flags().GetBool("yes")
+	if isBlockDev {
+		allowFixed, _ := cmd.Flags().GetBool("allow-fixed-disk")
+		if err := checkBlockTarget(targetArg, allowFixed); err != nil {
+			return err
+		}
+	}
 	if err := confirmDestructive(targetArg, assumeYes); err != nil {
 		return err
 	}
