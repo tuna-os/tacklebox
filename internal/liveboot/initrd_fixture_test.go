@@ -30,7 +30,7 @@ import (
 	"unicode/utf8"
 )
 
-const fixtureRelease = "7.3.5-300.fc45.aarch64"
+const fixtureRelease = "7.3.7-300.fc45.aarch64"
 
 type fixtureFile struct {
 	Name        string `json:"name,omitempty"`
@@ -526,10 +526,10 @@ func fixtureMatchArchive(i *InitrdInventory, p fixtureFile) error {
 }
 
 func fixtureVerifySources(dir string, e fixtureExpected, i *InitrdInventory) error {
-	// Reviewed pair from kernel-core-7.3.5-300.fc45.aarch64 (updates tree);
-	// was the 7.2.15-300.fc45 pair (17377640/ba089fcc…, 347136/b23c3357…).
-	if e.Kernel.Size != 17643880 || e.Kernel.SHA256 != "4e616479d8cd364af969f8602273b0a86c536dbae5a19482f6ceb16b32fb689e" ||
-		e.KernelConfig.Size != 350499 || e.KernelConfig.SHA256 != "f9e10a03a97686c57289e441c9ad1c472a0286d8d1c267f793a731e40c4c8e57" {
+	// Reviewed pair from kernel-core-7.3.7-300.fc45.aarch64 (updates tree);
+	// was the 7.3.5-300.fc45 pair (17643880/4e616479…, 350499/f9e10a03…).
+	if e.Kernel.Size != 17643880 || e.Kernel.SHA256 != "28b404ec945af62f268e6ffdf25d41d926bc4bf8d481cac9d56f4f62c6dd30f2" ||
+		e.KernelConfig.Size != 350601 || e.KernelConfig.SHA256 != "9889f3410ff2215f9d6854e83f1c3aff86c168b985a0f4c20e2202f186108858" {
 		return fmt.Errorf("source kernel/config differs from reviewed Fedora pair")
 	}
 	if _, err := fixtureReadPin(dir, e.Kernel, 32<<20); err != nil {
@@ -1784,8 +1784,8 @@ func TestFixtureSourceClosureObservedKmodReceipt(t *testing.T) {
 	raw := strings.Join(e.Modprobe.Lines, "\n") + "\n"
 	// Digest of the same 13-line shape under the current fixtureRelease
 	// (F44 golden e56e9e4c… verified reproducible before rotation; the
-	// 7.2.15 digest was 9aa6d2f9…, 1133 bytes).
-	if len(raw) != 1120 || fixtureDigest([]byte(raw)) != "dee6e43a5bb52060e3affce045da00f1f07c876e76ca9269dfe0bf530454cdc2" {
+	// 7.3.5 digest was dee6e43a…, 1120 bytes).
+	if len(raw) != 1120 || fixtureDigest([]byte(raw)) != "a738b6b93ee36aa72685480641f86a4446fe17e0d4ee6e844289e025e2f6e753" {
 		t.Fatal("observed source-modprobe.txt regression bytes changed")
 	}
 	if err := fixtureSourceClosure(e); err != nil {

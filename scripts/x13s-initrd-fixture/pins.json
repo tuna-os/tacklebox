@@ -3,13 +3,13 @@
   "base_image": "registry.fedoraproject.org/fedora@sha256:6dae311a7b73b4d09dcce5fbe0167e088cef75c0639230583482cd433b1dd492",
   "base_index_digest": "sha256:c15d8d6067038f1d6b10d8e1b8440f787a474fe6dc641ef77a5c74b1bf01a05d",
   "architecture": "aarch64",
-  "kernel_release": "7.3.5-300.fc45.aarch64",
-  "kernel_sha256": "4e616479d8cd364af969f8602273b0a86c536dbae5a19482f6ceb16b32fb689e",
-  "kernel_config_sha256": "f9e10a03a97686c57289e441c9ad1c472a0286d8d1c267f793a731e40c4c8e57",
+  "kernel_release": "7.3.7-300.fc45.aarch64",
+  "kernel_sha256": "28b404ec945af62f268e6ffdf25d41d926bc4bf8d481cac9d56f4f62c6dd30f2",
+  "kernel_config_sha256": "9889f3410ff2215f9d6854e83f1c3aff86c168b985a0f4c20e2202f186108858",
   "fedora45_fingerprint": "4F50A6114CD5C6976A7F1179655A4B02F577861E",
   "fedora45_key": "/usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary",
   "dist_config_sha256": "2637226fac5c777d617fe79c4c0c7feb789597541e9eb772d194232e6512d9b9",
-  "source_date_epoch": 1794930195,
+  "source_date_epoch": 1796077765,
   "max_initrd_bytes": 1073741824,
   "packages": [
     {
@@ -26,24 +26,24 @@
     {
       "name": "kernel-core",
       "epoch": 0,
-      "version": "7.3.5",
+      "version": "7.3.7",
       "release": "300.fc45",
       "arch": "aarch64",
-      "url": "https://kojipkgs.fedoraproject.org/packages/kernel/7.3.5/300.fc45/data/signed/f577861e/aarch64/kernel-core-7.3.5-300.fc45.aarch64.rpm",
-      "size": 25412201,
-      "sha256": "c7289856e989e1ed5af81191e3226aea867ad06792af9cf53a8af2eb5304f8e6",
-      "source_rpm": "kernel-7.3.5-300.fc45.src.rpm"
+      "url": "https://kojipkgs.fedoraproject.org/packages/kernel/7.3.7/300.fc45/data/signed/f577861e/aarch64/kernel-core-7.3.7-300.fc45.aarch64.rpm",
+      "size": 25413709,
+      "sha256": "67c3fc9c599fe9b1f938c2c643653477a4587d88d1fbbdd5c53b59d7af9ae148",
+      "source_rpm": "kernel-7.3.7-300.fc45.src.rpm"
     },
     {
       "name": "kernel-modules-core",
       "epoch": 0,
-      "version": "7.3.5",
+      "version": "7.3.7",
       "release": "300.fc45",
       "arch": "aarch64",
-      "url": "https://kojipkgs.fedoraproject.org/packages/kernel/7.3.5/300.fc45/data/signed/f577861e/aarch64/kernel-modules-core-7.3.5-300.fc45.aarch64.rpm",
-      "size": 57394117,
-      "sha256": "2ea02417f228c9975cd3b9098465688bc0c05ecb3581820e85c56f4e4d018c62",
-      "source_rpm": "kernel-7.3.5-300.fc45.src.rpm"
+      "url": "https://kojipkgs.fedoraproject.org/packages/kernel/7.3.7/300.fc45/data/signed/f577861e/aarch64/kernel-modules-core-7.3.7-300.fc45.aarch64.rpm",
+      "size": 57436865,
+      "sha256": "e84bc82557bf657023d9f19aa8d3c4a3acba0c345960bc4ebd19b3928ecd29e9",
+      "source_rpm": "kernel-7.3.7-300.fc45.src.rpm"
     },
     {
       "name": "qcom-firmware",
