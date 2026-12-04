@@ -113,6 +113,7 @@ jobs:
         with:
           additional_files: src/dracut/95tbox-root/module-setup.sh src/dracut/95tbox-root/tbox-root-mount.sh src/dracut/90tbox-live/module-setup.sh src/dracut/90tbox-live/parse-tbox-live.sh src/dracut/90tbox-live/tbox-live-root.sh src/dracut/90tbox-live/tbox-live-generator.sh src/dracut/90tbox-live/tbox-live-mount.sh scripts/test-boot.sh
           severity: warning
+          version: v0.11.0
 
   # ── Stage 3: two-env disk-build smoke, verify, update, and boot ────────────
   # Builds a 10 GB loop image with two distinct upstream bootc images and
