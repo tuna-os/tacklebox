@@ -33,7 +33,11 @@ just check
 just build
 go vet ./...
 go test -tags=integration -run='Help' ./...
+just wasm
 ```
+
+`just wasm` builds `cmd/tbwasm` for the browser and runs its tests.
+The tests run under Node.js, so install Node.js first.
 
 You can format Go files with `just fmt`.
 

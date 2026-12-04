@@ -28,7 +28,7 @@ suite on CI means a green suite locally.
 
 | Job | Trigger | Cost | What it proves |
 |---|---|---|---|
-| `lint-test` | every PR | ~2 min | `gofmt`, `golangci-lint`, `go vet`, `go test`, `go build`, integration `Help` tests, every `examples/`+`fixtures/` recipe parses, shellcheck on the dracut modules |
+| `lint-test` | every PR | ~2 min | `gofmt`, `golangci-lint`, `go vet`, `go test`, `go build`, integration `Help` tests, `GOOS=js GOARCH=wasm` build and tests of `cmd/tbwasm` (`just wasm`), every `examples/`+`fixtures/` recipe parses, shellcheck on the dracut modules and `scripts/test-boot.sh` |
 | `verify-smoke` | after `lint-test`, if it sets `heavy` | ≤25 min | 2-env block image → `verify` → `update` → `add`/`remove` → QEMU boot |
 | `iso-smoke` | after `lint-test`, if it sets `heavy` | ≤60 min | per-env, dedup, 6-env dedup, delta and offline-store ISOs, each QEMU-booted |
 | `cross-platform-smoke` | a PR or push that changes `pkg/blockdev/**`, `justfile`, `go.mod`, `go.sum` or the workflow file; weekly (Monday 05:41 UTC) | — | darwin and Windows disk paths execute on real macOS and Windows runners |
@@ -130,6 +130,7 @@ just fmt                         # reformat Go code with gofmt
 just build && just test          # go build -o tacklebox ./cmd/tacklebox; go test ./...
 go vet ./...
 go test -tags=integration -run='Help' ./...
+just wasm                        # GOOS=js GOARCH=wasm build and tests of cmd/tbwasm (tests need Node.js)
 for r in examples/*.json fixtures/*.json; do python3 -m json.tool "$r" >/dev/null; done
 ```
 
