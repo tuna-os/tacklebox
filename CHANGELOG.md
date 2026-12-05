@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.1](https://github.com/tuna-os/tacklebox/compare/v0.2.0...v0.2.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* install update-all systemd units from the binary, not ./src/systemd ([#553](https://github.com/tuna-os/tacklebox/issues/553)) ([8b73645](https://github.com/tuna-os/tacklebox/commit/8b736450f6801d87af5c04cf1f2ba5ccdc8d28fb))
+* **live:** run flatpak preinstall with a session bus in the customize container ([#540](https://github.com/tuna-os/tacklebox/issues/540)) ([eb13570](https://github.com/tuna-os/tacklebox/commit/eb1357059cd6cee75c4084faa8d8dea289b60ecf))
+* **medium:** tighten signer policy for write-medium verification ([#556](https://github.com/tuna-os/tacklebox/issues/556)) ([6c77538](https://github.com/tuna-os/tacklebox/commit/6c77538bc970fc38104e236f80d6c678d115eb2d))
+* reject unsupported remora recipe field at build time ([#542](https://github.com/tuna-os/tacklebox/issues/542)) ([75e0d1f](https://github.com/tuna-os/tacklebox/commit/75e0d1fcc99a16351d7830856e395e15ad2b8869))
+
+
+### Documentation
+
+* add v0.2.1 release notes so the binaries job can publish ([#546](https://github.com/tuna-os/tacklebox/issues/546)) ([ee00a57](https://github.com/tuna-os/tacklebox/commit/ee00a579e7bd6e328f814f48022cc5f6d09fc0cd))
+* name the just wasm check that lint-test runs on every PR ([#552](https://github.com/tuna-os/tacklebox/issues/552)) ([02e2a82](https://github.com/tuna-os/tacklebox/commit/02e2a8216a3876028f300aa522befaaf40e0ad36)), closes [#551](https://github.com/tuna-os/tacklebox/issues/551)
+
 ## [0.2.0](https://github.com/tuna-os/tacklebox/compare/v0.1.1...v0.2.0) (2026-11-30)
 
 
