@@ -198,6 +198,10 @@ Every environment is installed in live mode. See the
 ```bash
 sudo tacklebox build recipe.json /dev/sda
 ```
+`build` and `update` refuse a block device that is not removable (internal
+disks, loop devices) unless you pass `--allow-fixed-disk`, and one with a
+partition mounted outside `/run/media/` and `/media/`. `--yes` skips only the
+prompt, not these checks.
 
 ### Refresh an Existing USB / Image
 Re-installs all environments from a recipe without wiping the `TBOX_PERSIST` partition.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/tuna-os/tacklebox/internal/blockdev"
 	"github.com/tuna-os/tacklebox/internal/install"
 	"github.com/tuna-os/tacklebox/internal/recipe"
 	"github.com/tuna-os/tacklebox/internal/runner"
@@ -630,5 +632,40 @@ func TestRunUpdateRejectsMissingTarget(t *testing.T) {
 	err := rootCmd.Execute()
 	if err == nil {
 		t.Fatal("expected an error for a nonexistent target file")
+	}
+}
+
+func TestCheckBlockTarget(t *testing.T) {
+	orig := inspectBlockDevice
+	t.Cleanup(func() { inspectBlockDevice = orig })
+	cases := []struct {
+		name       string
+		info       blockdev.DeviceInfo
+		err        error
+		allowFixed bool
+		want       string
+	}{
+		{"removable ok", blockdev.DeviceInfo{Removable: true}, nil, false, ""},
+		{"fixed refused", blockdev.DeviceInfo{}, nil, false, "not a removable"},
+		{"fixed allowed", blockdev.DeviceInfo{}, nil, true, ""},
+		{"root mounted", blockdev.DeviceInfo{Removable: true, Mounted: []string{"/", "/boot/efi"}}, nil, true, "in use"},
+		{"automount ok", blockdev.DeviceInfo{Removable: true, Mounted: []string{"/run/media/u/USB", "/media/u/X"}}, nil, false, ""},
+		{"lookalike root", blockdev.DeviceInfo{Removable: true, Mounted: []string{"/run/mediax"}}, nil, false, "in use"},
+		{"inspect error", blockdev.DeviceInfo{}, errors.New("boom"), true, "cannot inspect"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			inspectBlockDevice = func(string) (blockdev.DeviceInfo, error) { return tc.info, tc.err }
+			err := checkBlockTarget("/dev/sdb", tc.allowFixed)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+		})
 	}
 }
