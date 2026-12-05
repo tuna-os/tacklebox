@@ -466,6 +466,40 @@ func TestCosignProductionDefaultsRejectLoglessFixture(t *testing.T) {
 	t.Logf("production defaults reject the logless fixture: %v", err)
 }
 
+// The production defaults must check the certificate transparency log. The
+// test CA of sigstore-go signs with a transparency-log entry and a timestamp,
+// and its certificates carry no signed certificate timestamp. So its bundle
+// passes the log and timestamp checks, and only the certificate transparency
+// check can refuse it.
+func TestCosignProductionDefaultsRequireCertificateTransparency(t *testing.T) {
+	vs, err := ca.NewVirtualSigstore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact := []byte("installer manifest")
+	entity, err := vs.Sign(cosignTestIdentity, cosignTestIssuer, artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := verify.NewPolicy(verify.WithArtifact(bytes.NewReader(artifact)), verify.WithoutIdentitiesUnsafe())
+
+	control, err := verify.NewVerifier(vs, verify.WithTransparencyLog(1), verify.WithObserverTimestamps(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Verify(entity, policy); err != nil {
+		t.Fatalf("the fixture must pass the log and timestamp checks, or this test proves nothing: %v", err)
+	}
+
+	production, err := verify.NewVerifier(vs, (&CosignVerifier{}).options()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := production.Verify(entity, policy); err == nil {
+		t.Fatal("production defaults accepted a certificate with no signed certificate timestamp")
+	}
+}
+
 func TestLayoutBundlesRoundTrip(t *testing.T) {
 	f := newCosignFixture(t)
 	sig := f.sigBundle(t, cosignTestIdentity, cosignTestIssuer, f.manifest)

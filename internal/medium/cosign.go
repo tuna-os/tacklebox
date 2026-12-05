@@ -99,7 +99,8 @@ type CosignVerifier struct {
 	// FetchAttestation returns the receipt attestation bundle JSON.
 	FetchAttestation func(ctx context.Context, ref, digest string) ([]byte, error)
 	// VerifierOptions overrides the production verification strictness.
-	// Nil means transparency-log inclusion plus an observer timestamp.
+	// Nil means a signed certificate timestamp in the certificate,
+	// transparency-log inclusion and an observer timestamp.
 	// Tests with a local CA pass verify.WithCurrentTime here because the
 	// fixture bundles carry no log entries or timestamps.
 	VerifierOptions []verify.VerifierOption
@@ -109,7 +110,16 @@ func (v *CosignVerifier) options() []verify.VerifierOption {
 	if v.VerifierOptions != nil {
 		return v.VerifierOptions
 	}
-	return []verify.VerifierOption{verify.WithTransparencyLog(1), verify.WithObserverTimestamps(1)}
+	// sigstore-go checks the certificate transparency log only on request
+	// (verify.WithSignedCertificateTimestamps). Without it, a certificate
+	// that the CA issued but that no certificate transparency log holds
+	// still verifies, so a misissued certificate leaves no public record.
+	// cosign verify makes the same check by default.
+	return []verify.VerifierOption{
+		verify.WithSignedCertificateTimestamps(1),
+		verify.WithTransparencyLog(1),
+		verify.WithObserverTimestamps(1),
+	}
 }
 
 // Verify implements Verifier: signature first, then attestation, then the
