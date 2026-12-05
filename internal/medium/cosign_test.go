@@ -178,11 +178,12 @@ func (f *cosignFixture) leaf(t *testing.T, identity, issuer string) ([]byte, *ec
 	if err != nil {
 		t.Fatal(err)
 	}
-	exts := []pkix.Extension{{Id: certificate.OIDIssuer, Value: []byte(issuer)}}
+	var exts []pkix.Extension
 	for _, e := range []struct {
 		id    asn1.ObjectIdentifier
 		value string
 	}{
+		{certificate.OIDIssuerV2, issuer},
 		{certificate.OIDSourceRepositoryURI, f.source},
 		{certificate.OIDSourceRepositoryRef, f.sourceRef},
 	} {
