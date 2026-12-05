@@ -49,6 +49,8 @@ func init() {
 	f.String("layout-name", "", "ref name to pick in an OCI layout with several manifests")
 	f.String("trust-root", "", "Sigstore trusted root JSON for signature verification (required unless --insecure-skip-verify)")
 	f.String("identity-regexp", medium.DefaultIdentityRegexp, "regexp the signature's CI workflow identity must match")
+	f.String("source-repository", medium.DefaultSourceRepository, "repository URI the signing workflow run must belong to")
+	f.String("source-ref", medium.DefaultSourceRef, "ref of that repository the signing workflow run must be on")
 	rootCmd.AddCommand(writeMediumCmd)
 }
 
@@ -125,6 +127,8 @@ func runWriteMedium(cmd *cobra.Command, args []string) error {
 func verifierForSource(f *pflag.FlagSet, src medium.Source) (*medium.CosignVerifier, error) {
 	trustRoot, _ := f.GetString("trust-root")
 	identityRe, _ := f.GetString("identity-regexp")
+	sourceRepo, _ := f.GetString("source-repository")
+	sourceRef, _ := f.GetString("source-ref")
 	re, err := regexp.Compile(identityRe)
 	if err != nil {
 		return nil, fmt.Errorf("bad --identity-regexp: %w", err)
@@ -140,7 +144,11 @@ func verifierForSource(f *pflag.FlagSet, src medium.Source) (*medium.CosignVerif
 	if err != nil {
 		return nil, fmt.Errorf("parse --trust-root: %w", err)
 	}
-	cv := &medium.CosignVerifier{Roots: roots, IdentityRegexp: re, Issuer: medium.DefaultIssuer}
+	if sourceRepo == "" || sourceRef == "" {
+		return nil, fmt.Errorf("signature verification needs --source-repository and --source-ref (or --insecure-skip-verify to skip it)")
+	}
+	cv := &medium.CosignVerifier{Roots: roots, IdentityRegexp: re, Issuer: medium.DefaultIssuer,
+		SourceRepository: sourceRepo, SourceRef: sourceRef}
 	switch s := src.(type) {
 	case *medium.LayoutSource:
 		cv.FetchSignature, cv.FetchAttestation = medium.LayoutBundles(s.Dir)
