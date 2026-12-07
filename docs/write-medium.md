@@ -57,6 +57,8 @@ The identity names the workflow file that holds the job that signs, not the repo
 
 The signature is a message signature or an in-toto statement with the cosign predicate `https://sigstore.dev/cosign/sign/v1`. Its issuer must equal `https://token.actions.githubusercontent.com`.
 
+Each bundle must also have a public record. The certificate must carry a signed certificate timestamp from a certificate transparency log of the trust root. The bundle must have an entry in the transparency log and a timestamp. If the trust root names no such log, the verifier refuses each image.
+
 The second is a receipt attestation: a DSSE/in-toto envelope with predicate type `https://tunaos.dev/installer/receipt/v1`. Its `receiptDigest` must equal the manifest annotation `org.tunaos.installer.receipt-sha256`. Both bundles use the bundle JSON format of Sigstore. A registry exposes them as referrers of the image digest: each referrer is a manifest with the bundle as a layer. A registry with no referrers API (ghcr.io) has the index under the tag `sha256-<hex>`. A layout directory carries them as `<hex>.sigstore.json` and `<hex>.attestation.sigstore.json` sidecars.
 
 This Sigstore check runs in the native CLI only. The browser build leaves it out (see below).
