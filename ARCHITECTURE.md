@@ -415,7 +415,7 @@ Cloudflare R2 with `rclone`, using the org-wide secrets
 and the same convention as `dakota-iso`/`ubuntu-26.04-iso`: under the
 `tacklebox/` prefix as `<name>-<date>-<sha>.iso` plus a rolling
 `<name>-latest.iso`, served from `https://download.tunaos.org/tacklebox/`.
-Upload needs a manual run with `skip_upload` off. It is skipped on forks
+Upload needs a manual run on `main` with `skip_upload` off. It is skipped on forks
 with no `R2_BUCKET`; build + verify always run.
 
 ## Key invariants

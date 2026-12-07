@@ -170,7 +170,7 @@ jobs:
           cd out && sha256sum "pure-${SLUG}.iso" > "SHA256SUMS-${SLUG}" && cat "SHA256SUMS-${SLUG}"
 
       - name: upload to R2
-        if: ${{ github.event.inputs.skip_upload != 'true' && env.R2_BUCKET != '' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event.inputs.skip_upload != 'true' && env.R2_BUCKET != '' }}
         env:
           RCLONE_CONFIG_R2_TYPE: s3
           RCLONE_CONFIG_R2_PROVIDER: Cloudflare
