@@ -331,6 +331,35 @@ func TestUnmountDeviceUnreadableMountsIsNonFatal(t *testing.T) {
 	}
 }
 
+func TestUnmountDeviceUnmountsPartitionWhenNodeMissing(t *testing.T) {
+	m := newMockRunner(t)
+	writeMounts(t, "/dev/loop10 /snap/core/1 squashfs ro 0 0\n/dev/loop19 /snap/lxd/2 squashfs ro 0 0\n/dev/loop1p1 /media/u/USB vfat rw 0 0\n")
+
+	// Simulate a CI runner where the whole-disk node exists in sysfs but the
+	// partition node from the mount table no longer does (e.g. a removed
+	// device). The /dev/loop1 vs /dev/loop10 lookalike must stay a non-match.
+	original := sysDisk
+	sysDisk = func(path string) (string, error) {
+		switch path {
+		case "/dev/loop1", "/dev/loop10", "/dev/loop19":
+			return strings.TrimPrefix(path, "/dev/"), nil
+		default:
+			return "", os.ErrNotExist
+		}
+	}
+	t.Cleanup(func() { sysDisk = original })
+
+	if err := UnmountDevice("/dev/loop1"); err != nil {
+		t.Fatal(err)
+	}
+	if m.anyCallContains("/snap/") {
+		t.Errorf("loop10/loop19 must not be unmounted for /dev/loop1: %v", m.callStrings())
+	}
+	if !m.anyCallContains("sudo umount -l /media/u/USB") {
+		t.Error("loop1p1 must be unmounted even when its device node is gone")
+	}
+}
+
 func TestUnmountDeviceDoesNotTouchSimilarlyNamedDevices(t *testing.T) {
 	m := newMockRunner(t)
 	writeMounts(t, "/dev/loop10 /snap/core/1 squashfs ro 0 0\n/dev/loop19 /snap/lxd/2 squashfs ro 0 0\n/dev/loop1p1 /media/u/USB vfat rw 0 0\n")

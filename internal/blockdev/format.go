@@ -24,6 +24,11 @@ type Partition struct {
 	FS     string
 }
 
+// sysDisk resolves a /dev node to its whole-disk name (e.g. /dev/sdb1 ->
+// sdb). A package var so tests can simulate a host where the whole-disk node
+// exists but a mounted partition's node does not.
+var sysDisk = SysDisk
+
 // UsbSafe controls whether mkfs adds extra integrity features. Tacklebox's
 // audience builds USB media for the most part, so this defaults to true; the
 // build command flips it false on --unsafe.
@@ -97,7 +102,7 @@ func UnmountDevice(device string) error {
 		return nil
 	}
 
-	disk, derr := SysDisk(device)
+	disk, derr := sysDisk(device)
 	diskOK := derr == nil
 	var targets []string
 	for _, m := range mounts {
@@ -138,8 +143,12 @@ func sameDisk(device, disk string, diskOK bool, source string) bool {
 		return false
 	}
 	if diskOK {
-		d, err := SysDisk(source)
-		return err == nil && d == disk
+		if d, err := sysDisk(source); err == nil {
+			return d == disk
+		}
+		// The partition node may be absent (a mount-table entry for a
+		// device that is gone); fall back to the kernel naming rule.
+		return isPartitionName(device, source)
 	}
 	return isPartitionName(device, source)
 }
