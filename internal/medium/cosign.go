@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/sigstore/sigstore-go/pkg/bundle"
+	"github.com/sigstore/sigstore-go/pkg/fulcio/certificate"
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/verify"
 	"github.com/tuna-os/tacklebox/internal/oci"
@@ -49,6 +50,21 @@ const SignPredicateType = "https://sigstore.dev/cosign/sign/v1"
 // repository sign an image that clients accept.
 const DefaultIdentityRegexp = `^https://github\.com/tuna-os/tunaOS/\.github/workflows/image-installer\.yml@refs/heads/main$`
 
+// DefaultSourceRepository is the repository whose workflow runs sign installer
+// images. The certificate identity names the workflow file that holds the
+// signing job. When that file is called as a reusable workflow, the identity
+// is the same for every repository that calls it, so a run in a repository
+// of any owner gets a certificate that DefaultIdentityRegexp matches. The
+// certificate also records the repository of the run (Fulcio extension
+// 1.3.6.1.4.1.57264.1.12) and the ref it ran on (1.3.6.1.4.1.57264.1.14),
+// and only those values tell the runs apart.
+const DefaultSourceRepository = "https://github.com/tuna-os/tunaOS"
+
+// DefaultSourceRef is the ref a signing run must be on: the protected
+// branch. A workflow on any other branch of the repository can call the
+// signing workflow at main and get its identity.
+const DefaultSourceRef = "refs/heads/main"
+
 // bundleMediaType is the layer that carries a Sigstore bundle.
 const bundleMediaType = "application/vnd.dev.sigstore.bundle"
 
@@ -70,12 +86,21 @@ type CosignVerifier struct {
 	IdentityRegexp *regexp.Regexp
 	// Issuer is the expected OIDC issuer, normally DefaultIssuer.
 	Issuer string
+	// SourceRepository is the URI of the repository whose run signed, such
+	// as DefaultSourceRepository. It must equal the source repository in the
+	// certificate; a certificate without one is refused. Empty fails closed.
+	SourceRepository string
+	// SourceRef is the ref of SourceRepository the signing run was on, such
+	// as DefaultSourceRef. It must equal the source repository ref in the
+	// certificate. Empty fails closed.
+	SourceRef string
 	// FetchSignature returns the signature bundle JSON for a manifest digest.
 	FetchSignature func(ctx context.Context, ref, digest string) ([]byte, error)
 	// FetchAttestation returns the receipt attestation bundle JSON.
 	FetchAttestation func(ctx context.Context, ref, digest string) ([]byte, error)
 	// VerifierOptions overrides the production verification strictness.
-	// Nil means transparency-log inclusion plus an observer timestamp.
+	// Nil means a signed certificate timestamp in the certificate,
+	// transparency-log inclusion and an observer timestamp.
 	// Tests with a local CA pass verify.WithCurrentTime here because the
 	// fixture bundles carry no log entries or timestamps.
 	VerifierOptions []verify.VerifierOption
@@ -85,7 +110,16 @@ func (v *CosignVerifier) options() []verify.VerifierOption {
 	if v.VerifierOptions != nil {
 		return v.VerifierOptions
 	}
-	return []verify.VerifierOption{verify.WithTransparencyLog(1), verify.WithObserverTimestamps(1)}
+	// sigstore-go checks the certificate transparency log only on request
+	// (verify.WithSignedCertificateTimestamps). Without it, a certificate
+	// that the CA issued but that no certificate transparency log holds
+	// still verifies, so a misissued certificate leaves no public record.
+	// cosign verify makes the same check by default.
+	return []verify.VerifierOption{
+		verify.WithSignedCertificateTimestamps(1),
+		verify.WithTransparencyLog(1),
+		verify.WithObserverTimestamps(1),
+	}
 }
 
 // Verify implements Verifier: signature first, then attestation, then the
@@ -97,6 +131,9 @@ func (v *CosignVerifier) Verify(ctx context.Context, ref, subject string, manife
 	if v.IdentityRegexp == nil || v.Issuer == "" {
 		return errors.New("signature verification needs an expected CI identity and issuer")
 	}
+	if v.SourceRepository == "" || v.SourceRef == "" {
+		return errors.New("signature verification needs the expected source repository and ref of the signing run")
+	}
 	if v.FetchSignature == nil || v.FetchAttestation == nil {
 		return errors.New("signature verification needs a bundle transport for this source")
 	}
@@ -107,6 +144,10 @@ func (v *CosignVerifier) Verify(ctx context.Context, ref, subject string, manife
 	id := verify.CertificateIdentity{
 		SubjectAlternativeName: verify.SubjectAlternativeNameMatcher{Regexp: *v.IdentityRegexp},
 		Issuer:                 verify.IssuerMatcher{Issuer: v.Issuer},
+		Extensions: certificate.Extensions{
+			SourceRepositoryURI: v.SourceRepository,
+			SourceRepositoryRef: v.SourceRef,
+		},
 	}
 	vv, err := verify.NewVerifier(v.Roots, v.options()...)
 	if err != nil {

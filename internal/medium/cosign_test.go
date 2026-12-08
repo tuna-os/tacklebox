@@ -6,17 +6,26 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/hex"
 	"encoding/json"
+	"math/big"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
+	"github.com/sigstore/sigstore-go/pkg/fulcio/certificate"
+	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/testing/ca"
 	"github.com/sigstore/sigstore-go/pkg/verify"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -30,25 +39,53 @@ const (
 	cosignTestIdentity = "https://github.com/tuna-os/tacklebox/.github/workflows/build-installer.yml@refs/heads/main"
 	cosignTestIssuer   = DefaultIssuer
 	cosignTestRef      = "ghcr.io/tuna-os/example-installer:stable"
+	// cosignTestSource is the repository of the signing run that the fixture
+	// certificates record, as Fulcio does for a GitHub Actions run.
+	cosignTestSource    = DefaultSourceRepository
+	cosignTestSourceRef = DefaultSourceRef
 )
+
+// testRoots is a trust root with one Fulcio chain and no logs.
+type testRoots struct {
+	root.BaseTrustedMaterial
+	cas []root.CertificateAuthority
+}
+
+func (r *testRoots) FulcioCertificateAuthorities() []root.CertificateAuthority { return r.cas }
 
 // cosignFixture is a layout image plus Sigstore bundles minted by a local
 // test CA. No network, no public Sigstore: the CA lives in this test.
 type cosignFixture struct {
 	t        *testing.T
-	vs       *ca.VirtualSigstore
-	dir      string
-	digest   string
-	manifest []byte
-	receipt  string
+	vs       *testRoots
+	inter    *x509.Certificate
+	interKey *ecdsa.PrivateKey
+	// source and sourceRef are the source repository URI and ref of the
+	// next leaf certificate. Empty mints a certificate without that extension.
+	source    string
+	sourceRef string
+	dir       string
+	digest    string
+	manifest  []byte
+	receipt   string
 }
 
 func newCosignFixture(t *testing.T) *cosignFixture {
 	t.Helper()
-	vs, err := ca.NewVirtualSigstore()
+	rootCert, rootKey, err := ca.GenerateRootCa()
 	if err != nil {
 		t.Fatal(err)
 	}
+	inter, interKey, err := ca.GenerateFulcioIntermediate(rootCert, rootKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vs := &testRoots{cas: []root.CertificateAuthority{&root.FulcioCertificateAuthority{
+		Root:                rootCert,
+		Intermediates:       []*x509.Certificate{inter},
+		ValidityPeriodStart: time.Now().Add(-time.Hour),
+		ValidityPeriodEnd:   time.Now().Add(time.Hour),
+	}}}
 	raw := SyntheticMedium(1<<20+12345, 3)
 	receiptSum := sha256.Sum256([]byte("qualification receipt"))
 	receipt := "sha256:" + hex.EncodeToString(receiptSum[:])
@@ -63,7 +100,9 @@ func newCosignFixture(t *testing.T) *cosignFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &cosignFixture{t: t, vs: vs, dir: dir, digest: p.Digest, manifest: p.manifestRaw, receipt: receipt}
+	return &cosignFixture{t: t, vs: vs, inter: inter, interKey: interKey,
+		source: cosignTestSource, sourceRef: cosignTestSourceRef,
+		dir: dir, digest: p.Digest, manifest: p.manifestRaw, receipt: receipt}
 }
 
 // sigBundle returns a message-signature bundle JSON over artifact.
@@ -126,17 +165,50 @@ func (f *cosignFixture) attBundleWithPredicate(t *testing.T, identity, issuer st
 	return f.marshal(t, pb)
 }
 
+// leaf mints a certificate as Fulcio does for a GitHub Actions run: the
+// identity is a URI name, and the issuer, the repository of the run
+// (f.source) and its ref (f.sourceRef) are extensions.
 func (f *cosignFixture) leaf(t *testing.T, identity, issuer string) ([]byte, *ecdsa.PrivateKey) {
 	t.Helper()
-	leaf, key, err := f.vs.GenerateLeafCert(identity, issuer)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ecKey, ok := key.(*ecdsa.PrivateKey)
-	if !ok {
-		t.Fatalf("test CA key is %T, want *ecdsa.PrivateKey", key)
+	san, err := url.Parse(identity)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return leaf.Raw, ecKey
+	var exts []pkix.Extension
+	for _, e := range []struct {
+		id    asn1.ObjectIdentifier
+		value string
+	}{
+		{certificate.OIDIssuerV2, issuer},
+		{certificate.OIDSourceRepositoryURI, f.source},
+		{certificate.OIDSourceRepositoryRef, f.sourceRef},
+	} {
+		if e.value == "" {
+			continue
+		}
+		val, err := asn1.MarshalWithParams(e.value, "utf8")
+		if err != nil {
+			t.Fatal(err)
+		}
+		exts = append(exts, pkix.Extension{Id: e.id, Value: val})
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+		SerialNumber:    big.NewInt(2),
+		URIs:            []*url.URL{san},
+		NotBefore:       time.Now().Add(-time.Minute),
+		NotAfter:        time.Now().Add(10 * time.Minute),
+		KeyUsage:        x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:     []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning},
+		ExtraExtensions: exts,
+	}, f.inter, &key.PublicKey, f.interKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return der, key
 }
 
 func (f *cosignFixture) material(leafDER []byte) *protobundle.VerificationMaterial {
@@ -178,6 +250,8 @@ func (f *cosignFixture) verifier(sig, att []byte) *CosignVerifier {
 		Roots:            f.vs,
 		IdentityRegexp:   regexp.MustCompile(`^https://github\.com/tuna-os/`),
 		Issuer:           cosignTestIssuer,
+		SourceRepository: cosignTestSource,
+		SourceRef:        cosignTestSourceRef,
 		FetchSignature:   strict(sig),
 		FetchAttestation: strict(att),
 		// The fixture bundles carry no log entries or timestamps; the
@@ -195,6 +269,47 @@ func TestCosignAcceptsGoodImage(t *testing.T) {
 	if err := v.Verify(context.Background(), cosignTestRef, f.digest, f.manifest); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// The certificate identity names the workflow file that holds the signing
+// job. A reusable workflow gives that same identity to a run of every
+// repository and branch that calls it, so only the source repository and ref
+// in the certificate tell such a run from a run of the project on main.
+func TestCosignRejectsARunOfAnotherRepository(t *testing.T) {
+	const identity = "https://github.com/tuna-os/tunaOS/.github/workflows/image-installer.yml@refs/heads/main"
+	for name, run := range map[string][2]string{
+		"a repository of another owner":  {"https://github.com/someone-else/caller", cosignTestSourceRef},
+		"another repository of the org":  {"https://github.com/tuna-os/other", cosignTestSourceRef},
+		"no source repository extension": {"", cosignTestSourceRef},
+		"another branch of the project":  {cosignTestSource, "refs/heads/feature"},
+		"no source ref extension":        {cosignTestSource, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCosignFixture(t)
+			f.source, f.sourceRef = run[0], run[1]
+			v := f.verifier(
+				f.sigBundle(t, identity, cosignTestIssuer, f.manifest),
+				f.attBundle(t, identity, cosignTestIssuer, f.manifest),
+			)
+			v.IdentityRegexp = regexp.MustCompile(DefaultIdentityRegexp)
+			err := v.Verify(context.Background(), cosignTestRef, f.digest, f.manifest)
+			if err == nil || !strings.Contains(err.Error(), "signature") {
+				t.Fatalf("Verify = %v, want the signature refused", err)
+			}
+		})
+	}
+	t.Run("the attestation alone comes from another repository", func(t *testing.T) {
+		f := newCosignFixture(t)
+		sig := f.sigBundle(t, identity, cosignTestIssuer, f.manifest)
+		f.source = "https://github.com/someone-else/caller"
+		att := f.attBundle(t, identity, cosignTestIssuer, f.manifest)
+		v := f.verifier(sig, att)
+		v.IdentityRegexp = regexp.MustCompile(DefaultIdentityRegexp)
+		err := v.Verify(context.Background(), cosignTestRef, f.digest, f.manifest)
+		if err == nil || !strings.Contains(err.Error(), "attestation") {
+			t.Fatalf("Verify = %v, want the attestation refused", err)
+		}
+	})
 }
 
 func TestCosignRejects(t *testing.T) {
@@ -302,6 +417,20 @@ func TestCosignRefusesWithoutConfig(t *testing.T) {
 			t.Fatalf("Verify = %v, want identity error", err)
 		}
 	})
+	t.Run("no source repository", func(t *testing.T) {
+		v := build()
+		v.SourceRepository = ""
+		if err := v.Verify(context.Background(), cosignTestRef, f.digest, f.manifest); err == nil || !strings.Contains(err.Error(), "source repository") {
+			t.Fatalf("Verify = %v, want source repository error", err)
+		}
+	})
+	t.Run("no source ref", func(t *testing.T) {
+		v := build()
+		v.SourceRef = ""
+		if err := v.Verify(context.Background(), cosignTestRef, f.digest, f.manifest); err == nil || !strings.Contains(err.Error(), "source repository") {
+			t.Fatalf("Verify = %v, want source repository and ref error", err)
+		}
+	})
 	t.Run("no transport", func(t *testing.T) {
 		v := build()
 		v.FetchSignature = nil
@@ -335,6 +464,40 @@ func TestCosignProductionDefaultsRejectLoglessFixture(t *testing.T) {
 		t.Fatal("production defaults accepted a bundle with no transparency log entries; the default must stay fail-closed")
 	}
 	t.Logf("production defaults reject the logless fixture: %v", err)
+}
+
+// The production defaults must check the certificate transparency log. The
+// test CA of sigstore-go signs with a transparency-log entry and a timestamp,
+// and its certificates carry no signed certificate timestamp. So its bundle
+// passes the log and timestamp checks, and only the certificate transparency
+// check can refuse it.
+func TestCosignProductionDefaultsRequireCertificateTransparency(t *testing.T) {
+	vs, err := ca.NewVirtualSigstore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact := []byte("installer manifest")
+	entity, err := vs.Sign(cosignTestIdentity, cosignTestIssuer, artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := verify.NewPolicy(verify.WithArtifact(bytes.NewReader(artifact)), verify.WithoutIdentitiesUnsafe())
+
+	control, err := verify.NewVerifier(vs, verify.WithTransparencyLog(1), verify.WithObserverTimestamps(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Verify(entity, policy); err != nil {
+		t.Fatalf("the fixture must pass the log and timestamp checks, or this test proves nothing: %v", err)
+	}
+
+	production, err := verify.NewVerifier(vs, (&CosignVerifier{}).options()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := production.Verify(entity, policy); err == nil {
+		t.Fatal("production defaults accepted a certificate with no signed certificate timestamp")
+	}
 }
 
 func TestLayoutBundlesRoundTrip(t *testing.T) {

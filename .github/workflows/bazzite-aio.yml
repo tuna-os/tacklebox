@@ -97,7 +97,7 @@ jobs:
         run: just ci-isos-checksum /mnt/iso-out bazzite-aio.iso
 
       - name: upload to R2
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload == false && env.R2_BUCKET != '' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false && env.R2_BUCKET != '' }}
         env:
           RCLONE_CONFIG_R2_TYPE: s3
           RCLONE_CONFIG_R2_PROVIDER: Cloudflare
@@ -122,9 +122,9 @@ jobs:
             /mnt/iso-out/SHA256SUMS "${PREFIX}/bazzite-aio-SHA256SUMS-${STAMP}"
 
       - name: note skipped upload
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.skip_upload != false || env.R2_BUCKET == '' }}
+        if: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload != false || env.R2_BUCKET == '' }}
         run: |
-          echo '## R2 upload skipped (dry run, PR, or R2 secrets unset)' >> "$GITHUB_STEP_SUMMARY"
+          echo '## R2 upload skipped (dry run, PR, a branch other than main, or R2 secrets unset)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: artifact summary
         if: always()
