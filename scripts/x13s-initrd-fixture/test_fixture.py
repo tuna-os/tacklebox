@@ -241,7 +241,7 @@ class FixtureProducerTests(unittest.TestCase):
                       (DIRECTORY / "Containerfile").read_text())
         self.assertEqual([p["name"] for p in pins["packages"]],
                          ["dracut", "kernel-core", "kernel-modules-core", "qcom-firmware"])
-        self.assertEqual(sum(p["size"] for p in pins["packages"]), 268240262)
+        self.assertEqual(sum(p["size"] for p in pins["packages"]), 269265727)
         for pin in pins["packages"]:
             self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$")
             source = pin["source_rpm"].rsplit("-", 2)[0]

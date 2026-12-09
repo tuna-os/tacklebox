@@ -48,15 +48,15 @@
     {
       "name": "qcom-firmware",
       "epoch": 0,
-      "version": "20261019",
+      "version": "20261124",
       "release": "1.fc45",
       "arch": "noarch",
-      "url": "https://kojipkgs.fedoraproject.org/packages/linux-firmware/20261019/1.fc45/data/signed/f577861e/noarch/qcom-firmware-20261019-1.fc45.noarch.rpm",
-      "size": 184724863,
-      "sha256": "c3b6f69aea2704156a44d60028d09e680324898a2a0a2e0f42a8cb5a90e9b60b",
-      "source_rpm": "linux-firmware-20261019-1.fc45.src.rpm"
+      "url": "https://kojipkgs.fedoraproject.org/packages/linux-firmware/20261124/1.fc45/data/signed/f577861e/noarch/qcom-firmware-20261124-1.fc45.noarch.rpm",
+      "size": 185750328,
+      "sha256": "10a397833d9ce7471eee5c2f316f2e0f9ac766bc4ad0fa978191457b26dfc6df",
+      "source_rpm": "linux-firmware-20261124-1.fc45.src.rpm"
     }
   ],
   "transitive_dependencies_pinned": false,
-  "provenance": "Primary RPM pins observed in Fedora45 release (dracut) and updates (kernel, firmware) metadata 2026-11-03. Updates RPMs are fetched from their immutable Koji signed-build paths (byte-identical; kernel pins re-observed 2026-11-25 after Koji pruned the signed 7.2.15-300.fc45 copies) because the updates tree drops superseded builds; signature verification is mandatory at fixture generation. Base manifest resolved separately. No loader RPM is installed."
+  "provenance": "Primary RPM pins observed in Fedora45 release (dracut) and updates (kernel, firmware) metadata 2026-11-03. Updates RPMs are fetched from their immutable Koji signed-build paths (byte-identical; kernel pins re-observed 2026-12-04 after Koji pruned the signed 7.3.5-300.fc45 copies; firmware pin re-observed 2026-12-09 because updates moved its exact-version sibling dependencies past 20261019) because the updates tree drops superseded builds; signature verification is mandatory at fixture generation. Base manifest resolved separately. No loader RPM is installed."
 }
