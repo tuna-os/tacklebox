@@ -420,7 +420,8 @@ creates the GitHub Release.
 `.github/workflows/release-image.yml` publishes the multi-architecture
 `ghcr.io/tuna-os/tacklebox` image on every `main` push and `v*` tag. The
 workflow adds two tags for each version: one with a leading `v` and one
-without it. If a bad image reaches `:latest`, see
+without it. A manual run on a branch other than `main` builds the image and
+does not push it. If a bad image reaches `:latest`, see
 [`runbooks/rollback-a-bad-tacklebox-image.md`](runbooks/rollback-a-bad-tacklebox-image.md).
 Boot/update and build/ISO-generation failures have their own runbooks in
 [`runbooks/`](runbooks/).
