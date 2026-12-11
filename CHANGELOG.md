@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.1](https://github.com/tuna-os/tacklebox/compare/v0.2.0...v0.2.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ci:** re-pin X13s initrd fixture to kernel 7.3.7-300.fc45 ([#554](https://github.com/tuna-os/tacklebox/issues/554)) ([c85779f](https://github.com/tuna-os/tacklebox/commit/c85779ff257dcf130612f6e9745b8d1e06aed2e1))
+* **deps:** update github.com/sigstore/protobuf-specs digest to 835da66 ([#537](https://github.com/tuna-os/tacklebox/issues/537)) ([b67ae8a](https://github.com/tuna-os/tacklebox/commit/b67ae8ae2b6f652e782d66f4993b9d19201d1917))
+* **deps:** update module github.com/diskfs/go-diskfs to v1.9.5 ([#561](https://github.com/tuna-os/tacklebox/issues/561)) ([478d19a](https://github.com/tuna-os/tacklebox/commit/478d19ad2400249027696f54174dd71541d89712))
+* **deps:** update module github.com/ulikunitz/xz to v0.5.18 ([#535](https://github.com/tuna-os/tacklebox/issues/535)) ([8c60782](https://github.com/tuna-os/tacklebox/commit/8c607829f7908a89d45fa5690d2f00db7bb30862))
+* **deps:** update module golang.org/x/sys to v0.51.0 ([#564](https://github.com/tuna-os/tacklebox/issues/564)) ([31ce6ff](https://github.com/tuna-os/tacklebox/commit/31ce6ff76d2b007e4d6b30360f094a649f31fc64))
+* install update-all systemd units from the binary, not ./src/systemd ([#553](https://github.com/tuna-os/tacklebox/issues/553)) ([8b73645](https://github.com/tuna-os/tacklebox/commit/8b736450f6801d87af5c04cf1f2ba5ccdc8d28fb))
+* **live:** run flatpak preinstall with a session bus in the customize container ([#540](https://github.com/tuna-os/tacklebox/issues/540)) ([eb13570](https://github.com/tuna-os/tacklebox/commit/eb1357059cd6cee75c4084faa8d8dea289b60ecf))
+* **medium:** tighten signer policy for write-medium verification ([#556](https://github.com/tuna-os/tacklebox/issues/556)) ([6c77538](https://github.com/tuna-os/tacklebox/commit/6c77538bc970fc38104e236f80d6c678d115eb2d))
+* reject unsupported remora recipe field at build time ([#542](https://github.com/tuna-os/tacklebox/issues/542)) ([75e0d1f](https://github.com/tuna-os/tacklebox/commit/75e0d1fcc99a16351d7830856e395e15ad2b8869))
+
+
+### Documentation
+
+* add Hive coexistence guidance for non-Hive agents ([#565](https://github.com/tuna-os/tacklebox/issues/565)) ([f0b99ec](https://github.com/tuna-os/tacklebox/commit/f0b99ec2837bce36e1a23787ea9d2fde85bcb2a5))
+* add v0.2.1 release notes so the binaries job can publish ([#546](https://github.com/tuna-os/tacklebox/issues/546)) ([ee00a57](https://github.com/tuna-os/tacklebox/commit/ee00a579e7bd6e328f814f48022cc5f6d09fc0cd))
+* name the just wasm check that lint-test runs on every PR ([#552](https://github.com/tuna-os/tacklebox/issues/552)) ([02e2a82](https://github.com/tuna-os/tacklebox/commit/02e2a8216a3876028f300aa522befaaf40e0ad36)), closes [#551](https://github.com/tuna-os/tacklebox/issues/551)
+
 ## [0.2.0](https://github.com/tuna-os/tacklebox/compare/v0.1.1...v0.2.0) (2026-11-30)
 
 
