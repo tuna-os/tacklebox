@@ -1,16 +1,13 @@
 # Builds proof-of-concept multi-boot ISOs (per-env layout + cross-env-dedup
-# layout) and publishes them to Cloudflare R2.
+# layout) and publishes them to GHCR as OCI artifacts via oras.
 #
-# Uses the org-wide R2 secrets and the same rclone pattern as the other
-# tuna-os ISO repos (dakota-iso, ubuntu-26.04-iso):
-#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, R2_BUCKET
-# Artifacts land flat under the repo's prefix in the shared bucket:
-#   <bucket>/tacklebox/<name>-<YYYYMMDD>-<sha7>.iso   immutable, per-run
-#   <bucket>/tacklebox/<name>-latest.iso              rolling latest
-# Published at https://download.tunaos.org/tacklebox/<name>-latest.iso
+# Artifacts land under ghcr.io/<owner>/tacklebox-iso:
+#   <name>-<YYYYMMDD>-<sha7>   immutable, per-run
+#   <name>-latest              rolling latest
+# Pull with: oras pull ghcr.io/tuna-os/tacklebox-iso:<name>-latest
 #
-# Upload needs a manual run with skip_upload off, and is skipped on forks
-# where R2_BUCKET is unset — the build + verify still run in all cases.
+# Push needs a manual run on main with skip_upload off — the build + verify
+# still run in all cases.
 name: poc-artifacts
 
 on:
@@ -25,7 +22,7 @@ on:
         required: false
         default: ""
       skip_upload:
-        description: 'Build ISOs but skip uploading to R2 (dry run)'
+        description: 'Build ISOs but skip pushing to GHCR (dry run)'
         required: false
         default: true
         type: boolean
@@ -45,10 +42,10 @@ jobs:
   build-poc:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
     env:
-      # Mapped to env so the upload step's `if:` can detect a fork with no
-      # secrets (secrets aren't available in job-level `if:` directly).
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
       # tuna-os/tacklebox#258: the live-customize `podman commit` hit its
       # 600s default cap on two consecutive weekly runs as the customized
       # image's writable layer grew, skipping verify/checksum/upload
@@ -85,7 +82,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             xorriso mtools squashfs-tools dosfstools \
-            systemd-boot systemd-boot-efi podman rclone
+            systemd-boot systemd-boot-efi podman
 
       - name: build tacklebox
         run: just build
@@ -135,37 +132,26 @@ jobs:
       - name: checksums
         run: just ci-isos-checksum /mnt/tbx
 
-      - name: upload to R2
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false && env.R2_BUCKET != '' }}
+      - name: install oras
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
+        run: ./scripts/ci-install-oras.sh
+
+      - name: push to GHCR
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
         env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          STAMP="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
-          PREFIX="R2:${R2_BUCKET}/tacklebox"
-          {
-            echo "## PoC artifacts uploaded to R2"
-          } >> "$GITHUB_STEP_SUMMARY"
           for iso in /mnt/tbx/*.iso; do
             base=$(basename "$iso" .iso)
-            echo "==> Uploading ${base} (dated + latest) ..."
-            rclone copyto --log-level INFO --checksum --s3-no-check-bucket \
-              "$iso" "${PREFIX}/${base}-${STAMP}.iso"
-            rclone copyto --log-level INFO --s3-no-check-bucket \
-              "${PREFIX}/${base}-${STAMP}.iso" "${PREFIX}/${base}-latest.iso"
-            echo "- https://download.tunaos.org/tacklebox/${base}-latest.iso" >> "$GITHUB_STEP_SUMMARY"
+            grep -E "  (\./)?${base}\.iso\$" /mnt/tbx/SHA256SUMS | sed 's|  \./|  |' > "/mnt/tbx/${base}.sha256"
+            test -s "/mnt/tbx/${base}.sha256"
+            ./scripts/ci-push-iso-ghcr.sh "$iso" "/mnt/tbx/${base}.sha256" "$base" "PoC ISO (${base})"
           done
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            /mnt/tbx/SHA256SUMS "${PREFIX}/SHA256SUMS-${STAMP}"
 
       - name: note skipped upload
-        if: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload != false || env.R2_BUCKET == '' }}
+        if: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload != false }}
         run: |
-          echo '## R2 upload skipped (dry run, PR, a branch other than main, or R2 secrets unset)' >> "$GITHUB_STEP_SUMMARY"
+          echo '## GHCR push skipped (dry run, PR, or a branch other than main)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: artifact summary
         if: always()

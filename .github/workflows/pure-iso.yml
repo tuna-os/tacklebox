@@ -44,7 +44,7 @@ on:
         default: false
         type: boolean
       skip_upload:
-        description: "Build and boot but do not publish to R2"
+        description: "Build and boot but do not push to GHCR"
         required: false
         default: true
         type: boolean
@@ -63,10 +63,10 @@ jobs:
     # edition plus a 900s boot gate needs headroom over the 60 iso-smoke
     # gets.
     timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
     env:
-      # Job-level `if:` cannot see secrets, so the fork/no-secrets case is
-      # detected through env like the other publishing workflows here.
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
       IMAGE: ${{ github.event.inputs.image || 'tuna-os/yellowfin:niri' }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -104,7 +104,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             systemd-boot systemd-boot-efi \
-            qemu-system-x86 ovmf rclone \
+            qemu-system-x86 ovmf \
             dracut-core
 
       - name: build purebuild
@@ -169,30 +169,15 @@ jobs:
         run: |
           cd out && sha256sum "pure-${SLUG}.iso" > "SHA256SUMS-${SLUG}" && cat "SHA256SUMS-${SLUG}"
 
-      - name: upload to R2
-        if: ${{ github.ref == 'refs/heads/main' && github.event.inputs.skip_upload != 'true' && env.R2_BUCKET != '' }}
+      - name: install oras
+        if: ${{ github.ref == 'refs/heads/main' && github.event.inputs.skip_upload != 'true' }}
+        run: ./scripts/ci-install-oras.sh
+
+      - name: push to GHCR
+        if: ${{ github.ref == 'refs/heads/main' && github.event.inputs.skip_upload != 'true' }}
         env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        run: |
-          STAMP="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
-          PREFIX="R2:${R2_BUCKET}/tacklebox"
-          rclone copyto --log-level INFO --checksum --s3-no-check-bucket \
-            "$ISO" "${PREFIX}/pure-${SLUG}-${STAMP}.iso"
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            "$ISO" "${PREFIX}/pure-${SLUG}-latest.iso"
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            "out/SHA256SUMS-${SLUG}" "${PREFIX}/pure-${SLUG}-SHA256SUMS-${STAMP}"
-          # rclone's exit code has been trusted before and was wrong; ask the
-          # bucket what it actually holds (iso-builder#41).
-          remote=$(rclone size --json --s3-no-check-bucket "${PREFIX}/pure-${SLUG}-latest.iso" | python3 -c 'import sys,json;print(json.load(sys.stdin)["bytes"])')
-          local=$(stat -c%s "$ISO")
-          [ "$remote" = "$local" ] || { echo "::error::R2 object is ${remote} bytes, ISO is ${local}"; exit 1; }
-          echo "- https://download.tunaos.org/tacklebox/pure-${SLUG}-latest.iso (${local} bytes, verified)" >> "$GITHUB_STEP_SUMMARY"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/ci-push-iso-ghcr.sh "$ISO" "out/SHA256SUMS-${SLUG}" "pure-${SLUG}" "pure-iso ${IMAGE}"
 
       - name: summary
         if: always()

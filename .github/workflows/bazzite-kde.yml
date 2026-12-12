@@ -1,12 +1,12 @@
-# Builds the Bazzite KDE multi-boot ISO (AMD/Intel, Nvidia, Deck) and publishes to Cloudflare R2.
-# Published at https://download.tunaos.org/tacklebox/bazzite-kde-latest.iso
+# Builds the Bazzite KDE multi-boot ISO (AMD/Intel, Nvidia, Deck) and publishes to GHCR via oras.
+# Pull with: oras pull ghcr.io/tuna-os/tacklebox-iso:bazzite-kde-latest
 name: bazzite-kde
 
 on:
   workflow_dispatch:
     inputs:
       skip_upload:
-        description: 'Build ISO but skip uploading to R2 (dry run)'
+        description: 'Build ISO but skip pushing to GHCR (dry run)'
         required: false
         default: true
         type: boolean
@@ -25,8 +25,10 @@ jobs:
   build-bazzite-kde:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
     env:
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
       # The job's tacklebox output base; ci-cleanup removes only what is
       # claimed under it (and /mnt/iso-out) by this job.
       TBX_CI_OUT: /var/tmp/tbx
@@ -57,7 +59,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             xorriso mtools squashfs-tools dosfstools \
-            systemd-boot systemd-boot-efi podman rclone
+            systemd-boot systemd-boot-efi podman
 
       - name: build tacklebox
         run: just build
@@ -90,33 +92,20 @@ jobs:
       - name: checksums
         run: just ci-isos-checksum /mnt/iso-out bazzite-kde.iso
 
-      - name: upload to R2
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false && env.R2_BUCKET != '' }}
+      - name: install oras
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
+        run: ./scripts/ci-install-oras.sh
+
+      - name: push to GHCR
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
         env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        run: |
-          STAMP="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
-          PREFIX="R2:${R2_BUCKET}/tacklebox"
-          {
-            echo "## Bazzite KDE ISO uploaded to R2"
-          } >> "$GITHUB_STEP_SUMMARY"
-          rclone copyto --log-level INFO --checksum --s3-no-check-bucket \
-            /mnt/iso-out/bazzite-kde.iso "${PREFIX}/bazzite-kde-${STAMP}.iso"
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            "${PREFIX}/bazzite-kde-${STAMP}.iso" "${PREFIX}/bazzite-kde-latest.iso"
-          echo "- https://download.tunaos.org/tacklebox/bazzite-kde-latest.iso" >> "$GITHUB_STEP_SUMMARY"
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            /mnt/iso-out/SHA256SUMS "${PREFIX}/bazzite-kde-SHA256SUMS-${STAMP}"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/ci-push-iso-ghcr.sh /mnt/iso-out/bazzite-kde.iso /mnt/iso-out/SHA256SUMS bazzite-kde "Bazzite KDE ISO"
 
       - name: note skipped upload
-        if: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload != false || env.R2_BUCKET == '' }}
+        if: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload != false }}
         run: |
-          echo '## R2 upload skipped (dry run, PR, a branch other than main, or R2 secrets unset)' >> "$GITHUB_STEP_SUMMARY"
+          echo '## GHCR push skipped (dry run, PR, or a branch other than main)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: artifact summary
         if: always()
