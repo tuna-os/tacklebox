@@ -285,50 +285,49 @@ jobs:
 
 ---
 
-## Publishing to Cloudflare R2
+## Publishing to GHCR (OCI artifact)
 
-Artifacts from GitHub Actions expire and are difficult to share. For a stable
-download URL, push the ISO to an object store. R2 has no egress fees,
-which suits multi-GB ISOs.
-
-The tuna-os organization uses **rclone** and shared R2 secrets to publish ISOs:
-`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, and `R2_BUCKET`. It
-uses the same pattern as `dakota-iso` and `ubuntu-26.04-iso`.
-Each repo uploads under its own prefix in the shared bucket and serves
-from `https://download.tunaos.org/<prefix>/…`:
+Artifacts from GitHub Actions expire after a short retention window. To publish
+an ISO with a stable OCI reference, push it to GitHub Container Registry (GHCR)
+as an OCI artifact with **oras** using the workflow's built-in `GITHUB_TOKEN`:
 
 ```yaml
-      - name: Install rclone
-        run: sudo apt-get update && sudo apt-get install -y rclone
+      # Grant `packages: write` on the publishing job, and only publish from main:
+      - name: Install oras
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        run: ./scripts/ci-install-oras.sh
 
-      - name: Upload ISO to Cloudflare R2
-        if: ${{ github.event_name != 'pull_request' }}
+      - name: Push ISO to GHCR
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          DATED="my-iso-$(date -u +%Y%m%d)-${GITHUB_SHA::7}.iso"
-          BUCKET="${{ secrets.R2_BUCKET }}"
-          rclone copyto --checksum --s3-no-check-bucket \
-            "/mnt/tbx/$ISO_NAME" "R2:${BUCKET}/my-iso/${DATED}"
-          rclone copyto --s3-no-check-bucket \
-            "/mnt/tbx/$ISO_NAME" "R2:${BUCKET}/my-iso/my-iso-latest.iso"
+          STAMP="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          REPO="ghcr.io/${OWNER}/my-iso"
+          printf '%s\n' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          cd /mnt/tbx
+          oras push "${REPO}:my-iso-${STAMP},my-iso-latest" \
+            --artifact-type application/vnd.tunaos.iso.v1 \
+            --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            "${ISO_NAME}:application/x-iso9660-image" \
+            SHA256SUMS:text/plain
 ```
 
-`--s3-no-check-bucket` skips the check for bucket existence. The R2 token
-usually has access to one bucket and cannot list buckets. On the dated upload,
-`--checksum` makes repeated runs safe.
+Consumers can pull the published ISO and checksum file with:
+
+```bash
+oras pull ghcr.io/<owner>/my-iso:my-iso-latest
+sha256sum -c SHA256SUMS
+```
 
 The `.github/workflows/poc-artifacts.yml` file in this repository is a complete
 example with fixed action versions. It builds and verifies both ISO layouts:
-per-env and dedup. It writes `SHA256SUMS` and uploads each ISO as
-`tacklebox/<name>-<date>-<sha>.iso`, plus an `…-latest.iso` alias. It
-uploads only on a manual run on `main` with `skip_upload` off, and never on forks
-where `R2_BUCKET` is unset — build + verify still run in all cases.
+per-env and dedup. It writes `SHA256SUMS` and pushes each ISO to
+`ghcr.io/<owner>/tacklebox-iso` under `<name>-<date>-<sha>` and `<name>-latest`.
+It pushes only on a manual run on `main` with `skip_upload` off — build +
+verify still run in all cases.
 
 ---
 

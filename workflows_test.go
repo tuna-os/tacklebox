@@ -3,22 +3,46 @@ package tacklebox
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
 
-// r2UploadGuard is the first term of the condition of every step that gets
-// the R2 write key. Only main is protected, and a manual run can start on any
-// branch. Without this term, such a run replaces the rolling -latest.iso that
-// download.tunaos.org serves with an ISO built from that branch.
-const r2UploadGuard = "github.ref == 'refs/heads/main' && "
+var r2Pattern = regexp.MustCompile(`secrets\.R2_|RCLONE_CONFIG_R2_|R2_BUCKET|R2_ENDPOINT|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|\brclone\b|download\.tunaos\.org`)
 
-// r2UploadFindings returns one line for each step in the workflow files of
-// dir that gets the R2 write key and has no condition that starts with
-// r2UploadGuard, and the number of steps that get the key.
-func r2UploadFindings(dir string) (findings []string, steps int, err error) {
+func TestNoR2InWorkflows(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(".github", "workflows", "*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no workflow files found")
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if r2Pattern.MatchString(line) {
+				t.Errorf("%s:%d references R2/rclone/download.tunaos.org: %s", filepath.Base(file), i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
+// isoPublishGuard is the first term of the condition of every step that
+// pushes an ISO artifact to GHCR. Only main is protected, and a manual run
+// can start on any branch. Without this term, such a run replaces the rolling
+// -latest tag on ghcr.io/<owner>/tacklebox-iso with an ISO built from that branch.
+const isoPublishGuard = "github.ref == 'refs/heads/main' && "
+
+// isoPublishFindings returns one line for each step in the workflow files of
+// dir that pushes an ISO artifact to GHCR without packages:write or without a
+// condition starting with isoPublishGuard, plus the count of matching steps.
+func isoPublishFindings(dir string) (findings []string, steps int, err error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.yml"))
 	if err != nil {
 		return nil, 0, err
@@ -29,10 +53,13 @@ func r2UploadFindings(dir string) (findings []string, steps int, err error) {
 			return nil, 0, err
 		}
 		var wf struct {
-			Jobs map[string]struct {
-				Steps []struct {
+			Permissions map[string]string `yaml:"permissions"`
+			Jobs        map[string]struct {
+				Permissions map[string]string `yaml:"permissions"`
+				Steps       []struct {
 					Name string            `yaml:"name"`
 					If   string            `yaml:"if"`
+					Run  string            `yaml:"run"`
 					Env  map[string]string `yaml:"env"`
 				} `yaml:"steps"`
 			} `yaml:"jobs"`
@@ -41,15 +68,26 @@ func r2UploadFindings(dir string) (findings []string, steps int, err error) {
 			return nil, 0, err
 		}
 		for job, j := range wf.Jobs {
+			perms := j.Permissions
+			if perms == nil {
+				perms = wf.Permissions
+			}
 			for _, s := range j.Steps {
-				if _, ok := s.Env["RCLONE_CONFIG_R2_SECRET_ACCESS_KEY"]; !ok {
+				isIsoPush := strings.Contains(s.Run, "ci-push-iso-ghcr.sh") ||
+					strings.Contains(s.Run, "oras push") ||
+					strings.Contains(s.Run, "oras login")
+				if !isIsoPush {
 					continue
 				}
 				steps++
+				where := filepath.Base(file) + ": job " + job + ", step " + s.Name
+				if perms["packages"] != "write" {
+					findings = append(findings, where+": missing packages: write permission")
+				}
 				cond := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(s.If), "${{"), "}}"))
 				// An "or" in the condition can make the guard optional.
-				if !strings.HasPrefix(cond, r2UploadGuard) || strings.Contains(cond, "||") {
-					findings = append(findings, filepath.Base(file)+": job "+job+", step "+s.Name+": if: "+s.If)
+				if !strings.HasPrefix(cond, isoPublishGuard) || strings.Contains(cond, "||") {
+					findings = append(findings, where+": if: "+s.If)
 				}
 			}
 		}
@@ -57,18 +95,18 @@ func r2UploadFindings(dir string) (findings []string, steps int, err error) {
 	return findings, steps, nil
 }
 
-func TestR2UploadStepsRunOnMainOnly(t *testing.T) {
-	findings, steps, err := r2UploadFindings(filepath.Join(".github", "workflows"))
+func TestIsoPublishStepsRunOnMainOnly(t *testing.T) {
+	findings, steps, err := isoPublishFindings(filepath.Join(".github", "workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A check that finds no upload step proves nothing: the key was renamed
-	// or the steps moved, and this test must move with them.
-	if steps == 0 {
-		t.Fatal("no workflow step gets RCLONE_CONFIG_R2_SECRET_ACCESS_KEY; update this test to where the R2 upload is now")
+	// A check that finds fewer than the 5 ISO workflows proves nothing: the
+	// helper or steps moved, and this test must move with them.
+	if steps < 5 {
+		t.Fatalf("found %d GHCR ISO push steps, expected at least 5; update this test to where ISO publishing is now", steps)
 	}
 	for _, f := range findings {
-		t.Errorf("R2 upload step can run on a branch other than main: %s", f)
+		t.Errorf("GHCR ISO push step guard violation: %s", f)
 	}
 }
 
