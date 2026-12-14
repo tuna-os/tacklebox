@@ -7,7 +7,7 @@ Tacklebox builds multi-environment bootable media and live ISOs from bootc/OCI i
 ## Symptoms & Alerts
 
 - **CI Job Failure (`verify-smoke` / `iso-smoke`)**: Build step exits with non-zero exit code or timeout.
-- **R2 / OCI Push Failures (`poc-artifacts` / `release-image`)**: Registry or object store authentication or network failure.
+- **OCI Push Failures (`poc-artifacts` / `bazzite-*` / `pure-iso` / `release-image`)**: GHCR registry authentication or network failure.
 - **Partitioning / Filesystem Format Errors**: `sgdisk` or `mkfs.btrfs` / `mkfs.ext4` failure during target provisioning.
 
 ## Diagnosis Steps
@@ -99,7 +99,6 @@ This check does not authenticate a producer or qualify a boot.
    - Ensure runner has sufficient temp storage (minimum 25GB free for multi-env ISO builds).
    - Clear stale container build caches (`podman system prune` or `docker system prune`).
 2. **Registry Rate Limits / Timeouts**:
-   - Verify registry mirror status and auth tokens in CI secrets.
-   - For `R2` upload failures, verify `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_ENDPOINT` credentials.
+   - Verify registry mirror status and `GITHUB_TOKEN` `packages: write` permissions on publishing jobs (ISO pushes via `scripts/ci-push-iso-ghcr.sh` also require `main` with `skip_upload` off).
 3. **Dracut / Boot Failure**:
    - Refer to [Runbook: Tacklebox Boot and Update-All Failures](boot-and-update-troubleshooting.md).

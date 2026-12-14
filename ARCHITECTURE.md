@@ -409,14 +409,11 @@ the serial log (e.g. `tacklebox.env=alpha`, `Tacklebox: rebased OK`), and
 
 `.github/workflows/poc-artifacts.yml` (manual `workflow_dispatch` +
 weekly cron) builds the PoC ISOs — the fixture pair in both layouts, or a
-caller-supplied registry recipe — verifies them, and publishes to
-Cloudflare R2 with `rclone`, using the org-wide secrets
-(`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, `R2_BUCKET`)
-and the same convention as `dakota-iso`/`ubuntu-26.04-iso`: under the
-`tacklebox/` prefix as `<name>-<date>-<sha>.iso` plus a rolling
-`<name>-latest.iso`, served from `https://download.tunaos.org/tacklebox/`.
-Upload needs a manual run on `main` with `skip_upload` off. It is skipped on forks
-with no `R2_BUCKET`; build + verify always run.
+caller-supplied registry recipe — verifies them, and pushes them to GHCR
+as OCI artifacts (`ghcr.io/<owner>/tacklebox-iso`) with `oras`, using
+`GITHUB_TOKEN` (`packages: write`) under `<name>-<date>-<sha>` and a
+rolling `<name>-latest` tag. Push needs a manual run on `main` with
+`skip_upload` off; build + verify always run.
 
 ## Key invariants
 

@@ -134,15 +134,12 @@ It also does not change catalogs that independent frontends maintain.
 *   [GitHub ISO setup](docs/github-iso-setup.md) — ISO builds in CI, with the necessary host packages
 *   [Runbooks](runbooks/) — build/ISO generation and boot/update problem diagnosis
 
-The Bazzite AIO, GNOME, KDE, and PoC workflows first upload each ISO to its dated R2 key.
-They then copy the same object within the same `R2:` remote to the existing `-latest.iso` key.
-Dated ISOs and checksum publication remain unchanged;
-the copy does not delete the dated object or change retention policy.
-[Rclone's S3 backend](https://rclone.org/s3/#s3-copy-cutoff) uses multipart
-server-side copy for large objects, including ISOs over 5 GiB.
-[R2 supports CopyObject and UploadPartCopy](https://developers.cloudflare.com/r2/api/s3/api/);
-its [object and multipart limits](https://developers.cloudflare.com/r2/platform/limits/)
-still apply. These workflows retain their existing chunk-size and concurrency settings.
+The Bazzite AIO, GNOME, KDE, PoC, and `pure-iso` workflows push each ISO and its
+SHA-256 checksum file to GHCR (`ghcr.io/tuna-os/tacklebox-iso`) as an OCI
+artifact using `oras`. Each manual publish run on `main` (`skip_upload: false`)
+tags both a dated immutable tag (`<name>-<YYYYMMDD>-<sha7>`) and the rolling
+`<name>-latest` tag in a single `oras push`, then verifies the pushed manifest
+digest resolves on GHCR. Pull an ISO with `oras pull ghcr.io/tuna-os/tacklebox-iso:<name>-latest`.
 
 ## 🛠 Usage
 
