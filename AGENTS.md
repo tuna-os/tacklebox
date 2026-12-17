@@ -42,7 +42,7 @@ whether the disk smokes run" sets `heavy=false`, and both smokes skip, when
 one of these is true:
 
 - The PR is a draft. Mark it ready for review to run the smokes.
-- Each changed path is prose (`*.md`, `*.mdx`, `docs/*`, `.ste-budget`,
+- Each changed path is prose (`*.md`, `*.mdx`, `docs/*`,
   `LICENSE`, `.github/CODEOWNERS`) or a workflow file other than `ci.yml`.
 
 A skipped smoke is not a pass. If a change to a skipped path can affect a

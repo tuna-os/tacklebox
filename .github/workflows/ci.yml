@@ -53,7 +53,7 @@ jobs:
               heavy=false
               while IFS= read -r f; do
                 case "$f" in
-                  *.md | *.mdx | docs/* | .ste-budget | LICENSE | .github/CODEOWNERS) ;;
+                  *.md | *.mdx | docs/* | LICENSE | .github/CODEOWNERS) ;;
                   .github/workflows/ci.yml) heavy=true; break ;;
                   .github/workflows/*) ;;
                   *) heavy=true; break ;;
