@@ -68,7 +68,6 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'goreleaser/goreleaser-action@v7.3.0'
-    '.github/workflows/ste.yml': []
     '.github/workflows/x13s-initrd-fixture.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
