@@ -186,10 +186,12 @@ jobs:
       # is harmless (changed images simply miss). The cache key is a content
       # key (sha256 of the pulled image IDs + a hash of the cache-writing
       # code, `just ci-cache-key`), so unchanged images hit exactly and
-      # actions/cache saves nothing; changed images restore the newest entry
-      # via the prefix, ci-cleanup prunes what the job did not use, and one
-      # new entry is saved. Saves the ~2 min/env dracut initramfs rebuild on
-      # cache-warm runs.
+      # nothing is saved; changed images restore the newest entry via the
+      # prefix, ci-cleanup prunes what the job did not use, and the save
+      # step at the end of the job stores one new entry — on main only
+      # (schedule/dispatch), so PR refs restore main's cache instead of
+      # each saving their own copy (tuna-os/ci#24). Saves the ~2 min/env
+      # dracut initramfs rebuild on cache-warm runs.
       # Also writes the ownership marker ci-cleanup requires before it will
       # touch anything under /mnt/tbx.
       - name: prepare output base for cache restore
@@ -210,7 +212,8 @@ jobs:
         run: just ci-cache-key quay.io/centos-bootc/centos-bootc:stream10 quay.io/fedora/fedora-bootc:44
 
       - name: restore build caches
-        uses: actions/cache@v6.1.0
+        id: build_cache
+        uses: actions/cache/restore@v6.1.0
         with:
           path: |
             /mnt/tbx/initramfs-cache
@@ -289,12 +292,26 @@ jobs:
         if: always()
         run: just ci-summary-smoke
 
-      # Last step, always: detach loop devices, unmount, stop QEMU, remove the
-      # pulled images and scratch THIS job created (ownership-scoped; the build
-      # caches actions/cache saves in its post step are kept).
+      # Always: detach loop devices, unmount, stop QEMU, remove the pulled
+      # images and scratch THIS job created (ownership-scoped; the build
+      # caches the save step below persists are kept, pruned to what this
+      # job used).
       - name: cleanup (job-owned loop devices, mounts, images, scratch)
         if: always()
         run: just ci-cleanup
+
+      # Save only on main (the daily schedule / a dispatch from main) and
+      # only on a miss: PR runs restore above but save nothing, so the
+      # same content key is not duplicated per PR ref (tuna-os/ci#24).
+      # Runs after ci-cleanup so the saved snapshot is already pruned.
+      - name: save build caches (main only)
+        if: github.ref == 'refs/heads/main' && steps.build_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            /mnt/tbx/initramfs-cache
+            /mnt/tbx/squashfs-cache
+          key: ${{ steps.build_cache.outputs.cache-primary-key }}
 
   # ── Stage 3-ISO: two-env ISO smoke (per-env + dedup layouts) ──────────────
   # Builds BOTH ISO layouts from one pair of fixture images (STOCK
