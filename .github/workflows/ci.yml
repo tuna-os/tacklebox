@@ -292,12 +292,26 @@ jobs:
         if: always()
         run: just ci-summary-smoke
 
-      # Last step, always: detach loop devices, unmount, stop QEMU, remove the
-      # pulled images and scratch THIS job created (ownership-scoped; the build
-      # caches actions/cache saves in its post step are kept).
+      # Always: detach loop devices, unmount, stop QEMU, remove the pulled
+      # images and scratch THIS job created (ownership-scoped; the build
+      # caches the save step below persists are kept, pruned to what this
+      # job used).
       - name: cleanup (job-owned loop devices, mounts, images, scratch)
         if: always()
         run: just ci-cleanup
+
+      # Save only on main (the daily schedule / a dispatch from main) and
+      # only on a miss: PR runs restore above but save nothing, so the
+      # same content key is not duplicated per PR ref (tuna-os/ci#24).
+      # Runs after ci-cleanup so the saved snapshot is already pruned.
+      - name: save build caches (main only)
+        if: github.ref == 'refs/heads/main' && steps.build_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            /mnt/tbx/initramfs-cache
+            /mnt/tbx/squashfs-cache
+          key: ${{ steps.build_cache.outputs.cache-primary-key }}
 
   # ── Stage 3-ISO: two-env ISO smoke (per-env + dedup layouts) ──────────────
   # Builds BOTH ISO layouts from one pair of fixture images (STOCK
