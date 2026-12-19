@@ -285,50 +285,12 @@ jobs:
 
 ---
 
-## Publishing to Cloudflare R2
+## Publishing
 
-Artifacts from GitHub Actions expire and are difficult to share. For a stable
-download URL, push the ISO to an object store. R2 has no egress fees,
-which suits multi-GB ISOs.
-
-The tuna-os organization uses **rclone** and shared R2 secrets to publish ISOs:
-`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, and `R2_BUCKET`. It
-uses the same pattern as `dakota-iso` and `ubuntu-26.04-iso`.
-Each repo uploads under its own prefix in the shared bucket and serves
-from `https://download.tunaos.org/<prefix>/…`:
-
-```yaml
-      - name: Install rclone
-        run: sudo apt-get update && sudo apt-get install -y rclone
-
-      - name: Upload ISO to Cloudflare R2
-        if: ${{ github.event_name != 'pull_request' }}
-        env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        run: |
-          DATED="my-iso-$(date -u +%Y%m%d)-${GITHUB_SHA::7}.iso"
-          BUCKET="${{ secrets.R2_BUCKET }}"
-          rclone copyto --checksum --s3-no-check-bucket \
-            "/mnt/tbx/$ISO_NAME" "R2:${BUCKET}/my-iso/${DATED}"
-          rclone copyto --s3-no-check-bucket \
-            "/mnt/tbx/$ISO_NAME" "R2:${BUCKET}/my-iso/my-iso-latest.iso"
-```
-
-`--s3-no-check-bucket` skips the check for bucket existence. The R2 token
-usually has access to one bucket and cannot list buckets. On the dated upload,
-`--checksum` makes repeated runs safe.
-
-The `.github/workflows/poc-artifacts.yml` file in this repository is a complete
-example with fixed action versions. It builds and verifies both ISO layouts:
-per-env and dedup. It writes `SHA256SUMS` and uploads each ISO as
-`tacklebox/<name>-<date>-<sha>.iso`, plus an `…-latest.iso` alias. It
-uploads only on a manual run on `main` with `skip_upload` off, and never on forks
-where `R2_BUCKET` is unset — build + verify still run in all cases.
+The workflows in this repository build and verify ISOs but do not publish them
+(R2 publishing was removed; a GHCR push needs `packages: write`). To publish
+from your own workflow, grant that permission on your publishing job and push
+the ISO to GHCR with `oras push`, only from `main`.
 
 ---
 

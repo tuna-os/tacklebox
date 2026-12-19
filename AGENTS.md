@@ -118,8 +118,7 @@ Both are tested in `internal/cirecipes` against fake `podman`/`losetup`/
 `just ci-claim` refuses a non-empty unmarked directory: if a job's output base
 already holds content it did not create, cleanup could not prove it owned it.
 
-Deliberately not routed through the justfile: the R2 upload steps
-(`poc-artifacts`, `pure-iso`, `bazzite-*`) and `release*.yml` publishing/
+Deliberately not routed through the justfile: `release*.yml` publishing/
 signing/attestation (behaviour cannot be exercised locally), the PowerShell
 steps of `cross-platform-smoke` (no `just` on the Windows leg), and the
 `apt-get install` steps (a few lines, different per job).
