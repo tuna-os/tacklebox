@@ -10,8 +10,6 @@ import (
 	"syscall/js"
 )
 
-const browserWriteBufferSize = 1 << 20
-
 // opfsArena is a BlobStore over ONE append-only OPFS file: refs are
 // "<prefix>:<offset>:<len>". This is the streaming answer to MemStore —
 // the wasm heap holds chunk buffers and tree metadata only, while multi-GB
