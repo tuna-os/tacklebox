@@ -83,6 +83,8 @@ while (($(date +%s) < deadline)); do
 	# don't reliably reach ttyS0, so they are evidence, not a gate.
 	if grep -aq "login:" "$LOG"; then
 		echo ">>> reached login (tbox markers seen: $prepared) — live boot OK"
+		avc=$(grep -ac 'avc:  denied' "$LOG" || true)
+		echo "::notice title=SELinux AVC denials::${avc:-0}"
 		exit 0
 	fi
 	sleep 10
