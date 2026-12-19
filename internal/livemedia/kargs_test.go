@@ -33,3 +33,28 @@ func TestLiveKargsPlainLabel(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestSelinuxKargs(t *testing.T) {
+	base := LiveKargs("snow", "TUNA", "snow.rootfs.sfs", "")
+	if !strings.Contains(base, " enforcing=0") {
+		t.Fatalf("LiveKargs lacks enforcing=0: %q", base)
+	}
+	for _, c := range []struct {
+		labelled, permissive, wantPermissive bool
+	}{
+		{true, false, false},
+		{true, true, true},
+		{false, false, true},
+		{false, true, true},
+	} {
+		got := SelinuxKargs(base, c.labelled, c.permissive)
+		if has := strings.Contains(got, "enforcing=0"); has != c.wantPermissive {
+			t.Errorf("labelled=%t permissive=%t: enforcing=0 present=%t, want %t: %q",
+				c.labelled, c.permissive, has, c.wantPermissive, got)
+		}
+	}
+	got := SelinuxKargs(base, true, false)
+	if strings.Contains(got, "  ") || !strings.Contains(got, "overlay.size=8192 tacklebox.env=snow") {
+		t.Errorf("EnforcingKargs mangled the line: %q", got)
+	}
+}
