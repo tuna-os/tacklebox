@@ -173,14 +173,9 @@ squash() {
     -e var/lib/containers/storage
 }
 if [ -s %s ]; then
-  # A mksquashfs that rejects the pseudo file must not fail the build: fall
-  # back to the unlabelled squashfs and empty the pseudo file, so the caller
-  # sees labelled=false and keeps enforcing=0.
-  if ! squash -pf %s; then
-    echo ">>> [live] mksquashfs rejected the SELinux pseudo file; building unlabelled" >&2
-    : > %s
-    squash
-  fi
+  # No fallback: a pseudo file mksquashfs rejects must fail the build, not
+  # quietly ship an unlabelled (enforcing=0) medium.
+  squash -pf %s
 else
   squash
 fi`,
@@ -188,7 +183,7 @@ fi`,
 			shellEsc(tboxPath), shellEsc(pfPath), excl.String(),
 			mksquashfsPath, shellEsc(tmpPath),
 			squashCompArgs(level), block,
-			shellEsc(pfPath), shellEsc(pfPath), shellEsc(pfPath))
+			shellEsc(pfPath), shellEsc(pfPath))
 	}
 
 	fmt.Printf(">>> [live] squashing %s -> %s (podman unshare)\n", image, dstSquashfs)
