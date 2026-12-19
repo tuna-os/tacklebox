@@ -165,17 +165,30 @@ trap 'podman image unmount %s' EXIT
 MOUNT=$(podman image mount %s)
 trap 'podman image unmount %s' EXIT
 %s selinux-pseudo "$MOUNT" %s%s
-if [ -s %s ]; then set -- -pf %s; else set --; fi
-%s "$MOUNT" %s "$@" \
-  -noappend %s -b %s \
-  -processors 4 \
-  -e proc -e sys -e dev -e run -e tmp \
-  -e var/lib/containers/storage`,
+squash() {
+  %s "$MOUNT" %s "$@" \
+    -noappend %s -b %s \
+    -processors 4 \
+    -e proc -e sys -e dev -e run -e tmp \
+    -e var/lib/containers/storage
+}
+if [ -s %s ]; then
+  # A mksquashfs that rejects the pseudo file must not fail the build: fall
+  # back to the unlabelled squashfs and empty the pseudo file, so the caller
+  # sees labelled=false and keeps enforcing=0.
+  if ! squash -pf %s; then
+    echo ">>> [live] mksquashfs rejected the SELinux pseudo file; building unlabelled" >&2
+    : > %s
+    squash
+  fi
+else
+  squash
+fi`,
 			shellEsc(image), shellEsc(image),
 			shellEsc(tboxPath), shellEsc(pfPath), excl.String(),
-			shellEsc(pfPath), shellEsc(pfPath),
 			mksquashfsPath, shellEsc(tmpPath),
-			squashCompArgs(level), block)
+			squashCompArgs(level), block,
+			shellEsc(pfPath), shellEsc(pfPath), shellEsc(pfPath))
 	}
 
 	fmt.Printf(">>> [live] squashing %s -> %s (podman unshare)\n", image, dstSquashfs)
