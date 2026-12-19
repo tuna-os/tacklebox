@@ -111,6 +111,13 @@ ci-cleanup *scratch_dirs:
 ci-reap-stale:
     scripts/ci-reap-stale.sh
 
+# Report-only snapshot of Actions cache usage and cache-using job times
+# (DAYS=14 REPORT_JSON=cache-report.json; needs gh and `actions: read`)
+
+[doc("Report Actions cache usage and cache-using job times (read-only)")]
+ci-cache-report:
+    scripts/ci-cache-report.sh
+
 # Local gate: what the lint-test job runs
 check: fmt-check lint vet test check-recipes
 
