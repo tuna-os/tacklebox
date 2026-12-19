@@ -23,6 +23,16 @@ import (
 // list). It returns false, and writes nothing to out, when the image has no
 // SELinux policy or SELinux is disabled.
 func WriteSelinuxPseudoFile(root string, exclude []string, out io.Writer) (bool, error) {
+	return WriteSelinuxPseudoFilePrefixed(root, "", exclude, out)
+}
+
+// WriteSelinuxPseudoFilePrefixed is WriteSelinuxPseudoFile for a tree that
+// sits at <prefix> inside the squashfs (a combined-layout env dir). Every
+// path is emitted as <prefix>/<path> and the root itself as <prefix>, but
+// labels are looked up by the in-image path, since the env dir becomes / at
+// boot.
+func WriteSelinuxPseudoFilePrefixed(root, prefix string, exclude []string, out io.Writer) (bool, error) {
+	prefix = strings.Trim(prefix, "/")
 	// Every read of the image's policy goes through os.Root so an absolute or
 	// ".." symlink inside the image cannot reach the build host's files.
 	rt, err := os.OpenRoot(root)
@@ -111,6 +121,13 @@ func WriteSelinuxPseudoFile(root string, exclude []string, out io.Writer) (bool,
 		label := c.Lookup(path, letter)
 		if label == "" {
 			return nil
+		}
+		if prefix != "" {
+			if rel == "." {
+				path = "/" + prefix
+			} else {
+				path = "/" + prefix + path
+			}
 		}
 		fmt.Fprintf(&buf, "%s x %s=0x%s\n", pseudoQuote(path), selinux.XattrName, hex.EncodeToString(append([]byte(label), 0)))
 		return nil

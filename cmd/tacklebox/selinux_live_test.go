@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tuna-os/tacklebox/internal/install"
+	"github.com/tuna-os/tacklebox/internal/recipe"
 	"github.com/tuna-os/tacklebox/internal/runner"
 	"github.com/tuna-os/tacklebox/internal/target"
 )
@@ -120,5 +121,34 @@ func TestSelinuxPseudoCommand(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(out); len(got) != 0 {
 		t.Errorf("expected empty, got %q", got)
+	}
+}
+
+func combinedOptions(t *testing.T, label bool) string {
+	m := newMockRunner(t)
+	withLiveTestEnv(t, m)
+	pinLabelledSquashfs(t, label)
+	a, b := baseTestEnv("alpha"), baseTestEnv("beta")
+	seedImage(t, m, &a, extractSeed{arch: "x86_64"})
+	seedImage(t, m, &b, extractSeed{arch: "x86_64"})
+	r := liveRecipe(a, b)
+	r.SharedStore = recipe.SharedStore{Dedup: true, DedupLayout: "combined", Compression: "zstd"}
+	storeMount, espMount := t.TempDir(), t.TempDir()
+	tgt := &fakeIsoTarget{fakeTarget: fakeTarget{mode: target.InstallModeLive}, label: "TBX"}
+	if err := installEnvsLiveCombined(r, tgt, storeMount, espMount, noopTrack, nil); err != nil {
+		t.Fatalf("installEnvsLiveCombined: %v", err)
+	}
+	return optionsOf(t, readEntry(t, espMount, "alpha")) + "\n" + optionsOf(t, readEntry(t, espMount, "beta"))
+}
+
+func TestCombinedLabelledRootBootsEnforcing(t *testing.T) {
+	if opts := combinedOptions(t, true); strings.Contains(opts, "enforcing=0") {
+		t.Errorf("labelled combined squashfs must not boot enforcing=0: %s", opts)
+	}
+}
+
+func TestCombinedUnlabelledRootKeepsEnforcing0(t *testing.T) {
+	if opts := combinedOptions(t, false); strings.Count(opts, "enforcing=0") != 2 {
+		t.Errorf("unlabelled combined squashfs must keep enforcing=0: %s", opts)
 	}
 }

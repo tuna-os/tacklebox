@@ -138,3 +138,29 @@ func TestWriteSelinuxPseudoFile_SymlinkCannotEscapeRoot(t *testing.T) {
 		t.Errorf("host file followed: ok=%v err=%v", ok, err)
 	}
 }
+
+func TestWriteSelinuxPseudoFilePrefixed(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"etc/selinux/config": "SELINUX=enforcing\nSELINUXTYPE=targeted\n",
+		"etc/selinux/targeted/contexts/files/file_contexts": fixtureContexts,
+		"usr/share/a b": "x",
+	})
+	var out bytes.Buffer
+	ok, err := WriteSelinuxPseudoFilePrefixed(root, "bluefin", nil, &out)
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		`"/bluefin" ` + xattr("system_u:object_r:root_t:s0"),
+		`"/bluefin/usr/share/a b" ` + xattr("system_u:object_r:usr_t:s0"),
+	} {
+		if !strings.Contains(got, want+"\n") {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, `"/usr`) || strings.Contains(got, `"/" `) {
+		t.Errorf("unprefixed path in:\n%s", got)
+	}
+}
