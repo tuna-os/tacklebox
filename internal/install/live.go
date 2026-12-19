@@ -328,7 +328,7 @@ func installLiveWithStore(image, storePath, dstSquashfs, compression string, lab
 	if err != nil {
 		return false, err
 	}
-	defer os.RemoveAll(filepath.Dir(filepath.Dir(tmpPath)))
+	defer func() { _ = os.RemoveAll(filepath.Dir(filepath.Dir(tmpPath))) }()
 
 	// Keep the VFS root private while granting the selected unshare user access.
 	if err := privateBuildDir(storePath); err != nil {
