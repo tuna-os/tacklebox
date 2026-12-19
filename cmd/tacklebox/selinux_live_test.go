@@ -188,3 +188,34 @@ func TestSelinuxPseudoCommandCreatesOutputWithPrefix(t *testing.T) {
 		t.Errorf("pseudo file:\n%s", s)
 	}
 }
+
+func deltaOptions(t *testing.T, label bool) (base, delta string) {
+	m := newMockRunner(t)
+	withLiveTestEnv(t, m)
+	pinLabelledSquashfs(t, label)
+	a, b := baseTestEnv("alpha"), baseTestEnv("beta")
+	seedImage(t, m, &a, extractSeed{arch: "x86_64"})
+	seedImage(t, m, &b, extractSeed{arch: "x86_64"})
+	r := liveRecipe(a, b)
+	r.SharedStore = recipe.SharedStore{Dedup: true, DedupLayout: "delta", DeltaBase: "alpha"}
+	storeMount, espMount := t.TempDir(), t.TempDir()
+	tgt := &fakeIsoTarget{fakeTarget: fakeTarget{mode: target.InstallModeLive}, label: "TBX"}
+	if err := installEnvsLiveDelta(r, tgt, storeMount, espMount, noopTrack, nil); err != nil {
+		t.Fatalf("installEnvsLiveDelta: %v", err)
+	}
+	return optionsOf(t, readEntry(t, espMount, "alpha")), optionsOf(t, readEntry(t, espMount, "beta"))
+}
+
+func TestDeltaLabelledRootBootsEnforcing(t *testing.T) {
+	base, delta := deltaOptions(t, true)
+	if strings.Contains(base, "enforcing=0") || strings.Contains(delta, "enforcing=0") {
+		t.Errorf("labelled delta store must not boot enforcing=0: base=%s delta=%s", base, delta)
+	}
+}
+
+func TestDeltaUnlabelledRootKeepsEnforcing0(t *testing.T) {
+	base, delta := deltaOptions(t, false)
+	if !strings.Contains(base, "enforcing=0") || !strings.Contains(delta, "enforcing=0") {
+		t.Errorf("unlabelled delta store must keep enforcing=0: base=%s delta=%s", base, delta)
+	}
+}

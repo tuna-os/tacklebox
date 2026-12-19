@@ -164,3 +164,34 @@ func TestWriteSelinuxPseudoFilePrefixed(t *testing.T) {
 		t.Errorf("unprefixed path in:\n%s", got)
 	}
 }
+
+func TestWriteSelinuxPseudoFileWithPolicy(t *testing.T) {
+	policy, tree := t.TempDir(), t.TempDir()
+	writeTree(t, policy, map[string]string{
+		"etc/selinux/config": "SELINUX=enforcing\nSELINUXTYPE=targeted\n",
+		"etc/selinux/targeted/contexts/files/file_contexts": fixtureContexts,
+	})
+	// The walked tree has no policy of its own (a tree-diff stage).
+	writeTree(t, tree, map[string]string{"usr/bin/new": "x"})
+	var plain bytes.Buffer
+	if ok, err := WriteSelinuxPseudoFile(tree, nil, &plain); err != nil || ok {
+		t.Fatalf("no policy in tree: ok=%v err=%v", ok, err)
+	}
+	var out bytes.Buffer
+	ok, err := WriteSelinuxPseudoFileWithPolicy(tree, policy, "", nil, &out)
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		`"/" ` + xattr("system_u:object_r:root_t:s0"),
+		`"/usr/bin/new" ` + xattr("system_u:object_r:usr_t:s0"),
+	} {
+		if !strings.Contains(got, want+"\n") {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "etc/selinux") {
+		t.Errorf("policy root must not be walked:\n%s", got)
+	}
+}

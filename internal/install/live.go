@@ -517,49 +517,75 @@ var squashExcludes = []string{"proc", "sys", "dev", "run", "tmp", "var/lib/conta
 // of this layout — updating one env's image re-diffs only that env,
 // where the combined layout rebuilds everything.
 func InstallLiveDelta(baseEnv LiveEnv, envs []LiveEnv, storeDir, baseName, compression string) error {
-	if err := InstallLive(baseEnv.Image, filepath.Join(storeDir, baseName), compression); err != nil {
-		return fmt.Errorf("base squashfs (%s): %w", baseEnv.ID, err)
+	_, err := InstallLiveDeltaLabelled(baseEnv, envs, storeDir, baseName, compression)
+	return err
+}
+
+// InstallLiveDeltaLabelled is InstallLiveDelta that also embeds SELinux labels
+// (see InstallLiveLabelled). labelled is true only when the base AND every
+// delta carry labels: a partly labelled lowerdir stack must never boot
+// enforcing.
+func InstallLiveDeltaLabelled(baseEnv LiveEnv, envs []LiveEnv, storeDir, baseName, compression string) (labelled bool, err error) {
+	labelled, err = installLive(baseEnv.Image, filepath.Join(storeDir, baseName), compression, true)
+	if err != nil {
+		return false, fmt.Errorf("base squashfs (%s): %w", baseEnv.ID, err)
 	}
 	for _, env := range envs {
 		if env.ID == baseEnv.ID {
 			continue
 		}
 		dst := filepath.Join(storeDir, env.ID+".delta.sfs")
-		if err := installDelta(baseEnv.Image, env, dst, compression); err != nil {
-			return fmt.Errorf("delta squashfs %s: %w", env.ID, err)
+		l, err := installDelta(baseEnv.Image, env, dst, compression, true)
+		if err != nil {
+			return false, fmt.Errorf("delta squashfs %s: %w", env.ID, err)
 		}
+		labelled = labelled && l
 	}
-	return nil
+	return labelled, nil
 }
 
-// installDelta builds one env's delta squashfs against baseImage.
-func installDelta(baseImage string, env LiveEnv, dstSquashfs, compression string) error {
+// installDelta builds one env's delta squashfs against baseImage. With label
+// set (and squashfs-tools 4.6+) it embeds SELinux labels, best-effort, from
+// the env image's own policy; the result reports whether it did.
+func installDelta(baseImage string, env LiveEnv, dstSquashfs, compression string, label bool) (bool, error) {
 	mountSerialise.Lock()
 	defer mountSerialise.Unlock()
 
 	mksquashfsPath, err := exec.LookPath("mksquashfs")
 	if err != nil {
-		return fmt.Errorf("mksquashfs not found in PATH: %w", err)
+		return false, fmt.Errorf("mksquashfs not found in PATH: %w", err)
 	}
 	tboxPath, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("locate tacklebox binary for tree-diff re-exec: %w", err)
+		return false, fmt.Errorf("locate tacklebox binary for tree-diff re-exec: %w", err)
 	}
+	attempt := label && squashfsXattrPseudo(mksquashfsVersion(mksquashfsPath))
 	level, block := squashParams(compression)
 
 	var cachePath string
 	if ids, ok := resolveImageIDs([]LiveEnv{{ID: "base", Image: baseImage}, {ID: "env", Image: env.Image}}); ok {
-		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName(append(ids, "layout=delta"), level, block))
+		ids = append(ids, "layout=delta")
+		if attempt {
+			ids = append(ids, "layout=selinux-pf")
+		}
+		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName(ids, level, block))
 		if _, err := os.Stat(cachePath); err == nil {
 			fmt.Printf(">>> [live] delta squashfs cache hit for %s\n", env.ID)
 			touchCacheHit(cachePath)
-			return placeSquashfs(cachePath, dstSquashfs)
+			labelled := false
+			if attempt {
+				if _, serr := os.Stat(selinuxSidecar(cachePath)); serr == nil {
+					labelled = true
+					touchCacheHit(selinuxSidecar(cachePath))
+				}
+			}
+			return labelled, placeSquashfs(cachePath, dstSquashfs)
 		}
 	}
 
 	tmpPath, err := tempSquashFile()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.RemoveAll(filepath.Dir(filepath.Dir(tmpPath)))
 
@@ -569,7 +595,7 @@ func installDelta(baseImage string, env LiveEnv, dstSquashfs, compression string
 	// the userns leaves subuid-owned entries behind.
 	stage, err := tempBuildDir("", "tbox-delta-*")
 	if err != nil {
-		return fmt.Errorf("mktemp delta stage: %w", err)
+		return false, fmt.Errorf("mktemp delta stage: %w", err)
 	}
 	defer func() { _ = runner.Run("sudo", "rm", "-rf", filepath.Dir(stage)) }()
 
@@ -578,24 +604,78 @@ func installDelta(baseImage string, env LiveEnv, dstSquashfs, compression string
 		fmt.Fprintf(&excludeFlags, " --exclude %s", shellEsc(x))
 	}
 
-	script := fmt.Sprintf(`set -eu
+	pfPath := ""
+	if attempt {
+		pfPath = filepath.Join(filepath.Dir(tmpPath), "selinux.pf")
+		if err := os.WriteFile(pfPath, nil, 0600); err != nil {
+			return false, err
+		}
+		if err := os.Chmod(pfPath, 0666); err != nil {
+			return false, err
+		}
+	}
+	script := deltaSquashScript(baseImage, env.Image, tboxPath, stage, tmpPath, pfPath,
+		mksquashfsPath, excludeFlags.String(), squashCompArgs(level), block)
+
+	fmt.Printf(">>> [live] diffing %s against base -> %s (podman unshare)\n", env.Image, dstSquashfs)
+	if err := RunUnshare(script); err != nil {
+		return false, fmt.Errorf("delta squashfs %s: %w", env.ID, err)
+	}
+	labelled := false
+	if pfPath != "" {
+		st, err := os.Stat(pfPath)
+		labelled = err == nil && st.Size() > 0
+	}
+	if err := stashSquashfs(tmpPath, cachePath, dstSquashfs); err != nil {
+		return labelled, err
+	}
+	if labelled && cachePath != "" {
+		if err := runner.Run("sudo", "touch", selinuxSidecar(cachePath)); err != nil {
+			return false, err
+		}
+	}
+	return labelled, nil
+}
+
+// deltaSquashScript builds the podman-unshare script for one delta squashfs.
+// A non-empty pfPath labels it best-effort: the tree-diff stage is walked with
+// the env image's mount as the policy root (the stage has no /etc/selinux),
+// and a failed walk or rejected -pf falls back to the plain, unlabelled build.
+func deltaSquashScript(baseImage, envImage, tboxPath, stage, tmpPath, pfPath, mksquashfsPath, excludeFlags, compArgs, block string) string {
+	head := fmt.Sprintf(`set -eu
 B=$(podman image mount %[1]s)
 E=$(podman image mount %[2]s)
 trap 'podman image unmount %[2]s >/dev/null 2>&1 || true; podman image unmount %[1]s >/dev/null 2>&1 || true' EXIT
 %[3]s tree-diff "$B" "$E" %[4]s%[5]s
-%[6]s %[4]s %[7]s \
-  -noappend %[8]s -b %[9]s \
-  -processors 4`,
-		shellEsc(baseImage), shellEsc(env.Image),
-		shellEsc(tboxPath), shellEsc(stage), excludeFlags.String(),
-		mksquashfsPath, shellEsc(tmpPath),
-		squashCompArgs(level), block)
-
-	fmt.Printf(">>> [live] diffing %s against base -> %s (podman unshare)\n", env.Image, dstSquashfs)
-	if err := RunUnshare(script); err != nil {
-		return fmt.Errorf("delta squashfs %s: %w", env.ID, err)
+`, shellEsc(baseImage), shellEsc(envImage), shellEsc(tboxPath), shellEsc(stage), excludeFlags)
+	if pfPath == "" {
+		return head + fmt.Sprintf(`%[1]s %[2]s %[3]s \
+  -noappend %[4]s -b %[5]s \
+  -processors 4`, mksquashfsPath, shellEsc(stage), shellEsc(tmpPath), compArgs, block)
 	}
-	return stashSquashfs(tmpPath, cachePath, dstSquashfs)
+	return head + fmt.Sprintf(`PF=%[1]s
+%[2]s selinux-pseudo %[3]s "$PF" --policy-root "$E"%[4]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')"; : > "$PF"; }
+squash() {
+  %[5]s %[3]s %[6]s "$@" \
+    -noappend %[7]s -b %[8]s \
+    -processors 4
+}
+if [ -s "$PF" ]; then
+  N=$(wc -l < "$PF")
+  echo ">>> [live] delta selinux pseudo file: $N lines"
+  VER=$(%[5]s -version | head -n1)
+  echo "$VER"
+  if squash -pf "$PF" >"$PF.log" 2>&1; then
+    echo "::notice title=SELinux labels embedded::$N pseudo-file lines"
+  else
+    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')"
+    : > "$PF"
+    squash
+  fi
+else
+  squash
+fi`, shellEsc(pfPath), shellEsc(tboxPath), shellEsc(stage), excludeFlags,
+		mksquashfsPath, shellEsc(tmpPath), compArgs, block)
 }
 
 // resolveImageIDs maps each env to "<id>=<imageID>" for cache keying.

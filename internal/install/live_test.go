@@ -263,3 +263,16 @@ func TestCombinedSquashScriptLabelled(t *testing.T) {
 		t.Errorf("unlabelled script must not label:\n%s", plain)
 	}
 }
+
+func TestDeltaSquashScript(t *testing.T) {
+	lab := deltaSquashScript("b", "e", "/usr/bin/tbox", "/tmp/stage", "/tmp/out.sfs", "/tmp/selinux.pf", "/usr/bin/mksquashfs", " --exclude 'proc'", "-comp zstd", "131072")
+	for _, want := range []string{`selinux-pseudo '/tmp/stage' "$PF" --policy-root "$E" --exclude 'proc'`, `-pf "$PF"`} {
+		if !strings.Contains(lab, want) {
+			t.Errorf("labelled script missing %q:\n%s", want, lab)
+		}
+	}
+	plain := deltaSquashScript("b", "e", "/usr/bin/tbox", "/tmp/stage", "/tmp/out.sfs", "", "/usr/bin/mksquashfs", " --exclude 'proc'", "-comp zstd", "131072")
+	if strings.Contains(plain, "selinux-pseudo") || strings.Contains(plain, "-pf") || !strings.Contains(plain, "tree-diff") {
+		t.Errorf("unlabelled script must not label:\n%s", plain)
+	}
+}
