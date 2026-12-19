@@ -20,7 +20,7 @@ var selinuxPseudoCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		exclude, _ := cmd.Flags().GetStringArray("exclude")
 		prefix, _ := cmd.Flags().GetString("prefix")
-		f, err := os.OpenFile(args[1], os.O_WRONLY|os.O_TRUNC, 0)
+		f, err := os.OpenFile(args[1], os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 		if err != nil {
 			return err
 		}
