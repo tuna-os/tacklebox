@@ -173,9 +173,11 @@ squash() {
     -e var/lib/containers/storage
 }
 if [ -s %s ]; then
+  echo ">>> [live] selinux pseudo file: $(wc -l < %s) lines"
+  %s -version | head -n1
   # No fallback: a pseudo file mksquashfs rejects must fail the build, not
-  # quietly ship an unlabelled (enforcing=0) medium.
-  squash -pf %s
+  # quietly ship an unlabelled medium.
+  squash -pf %s || { echo ">>> [live] mksquashfs -pf failed"; exit 1; }
 else
   squash
 fi`,
@@ -183,7 +185,7 @@ fi`,
 			shellEsc(tboxPath), shellEsc(pfPath), excl.String(),
 			mksquashfsPath, shellEsc(tmpPath),
 			squashCompArgs(level), block,
-			shellEsc(pfPath), shellEsc(pfPath))
+			shellEsc(pfPath), shellEsc(pfPath), mksquashfsPath, shellEsc(pfPath))
 	}
 
 	fmt.Printf(">>> [live] squashing %s -> %s (podman unshare)\n", image, dstSquashfs)

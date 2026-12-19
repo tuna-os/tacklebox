@@ -130,7 +130,7 @@ func TestX13sKernelArgs(t *testing.T) {
 	r := x13sTestRecipe()
 	r.Kargs = []string{"console=ttyS0"}
 	boot := install.BootFiles{Kargs: []string{"arm64.nopauth", "clk_ignore_unused", "pd_ignore_unused"}}
-	args := x13sKernelArgs("bonito-gnome-x13s", "TUNAOS-BONITO", false, boot, r)
+	args := x13sKernelArgs("bonito-gnome-x13s", "TUNAOS-BONITO", boot, r)
 	if err := liveboot.ValidateArguments(args); err != nil {
 		t.Fatalf("assembled arguments rejected by liveboot: %v\n%v", err, args)
 	}
@@ -148,7 +148,7 @@ func TestX13sKernelArgs(t *testing.T) {
 	}
 
 	r.Kargs = append(r.Kargs, x13sGateArg, "rd.luks=0")
-	args = x13sKernelArgs("bonito-gnome-x13s", "TUNAOS-BONITO", false, boot, r)
+	args = x13sKernelArgs("bonito-gnome-x13s", "TUNAOS-BONITO", boot, r)
 	for _, once := range []string{x13sGateArg, "rd.luks=0"} {
 		count := 0
 		for _, arg := range args {

@@ -10,7 +10,6 @@ import (
 	"github.com/tuna-os/tacklebox/internal/blockdev"
 	"github.com/tuna-os/tacklebox/internal/install"
 	"github.com/tuna-os/tacklebox/internal/kernelcmdline"
-	"github.com/tuna-os/tacklebox/internal/livemedia"
 	"github.com/tuna-os/tacklebox/internal/recipe"
 	"github.com/tuna-os/tacklebox/internal/runner"
 	"github.com/tuna-os/tacklebox/internal/target"
@@ -281,6 +280,10 @@ func installEnvLive(env recipe.BootableEnvironment, r recipe.MediaRecipe, tgt ta
 		return fmt.Errorf("squashfs %s: %w", env.ID, err)
 	}
 
+	if liveLabelled {
+		fmt.Printf(">>> [live] %s: squashfs carries SELinux labels (boot stays enforcing=0 until the enforcing slice of #281)\n", env.ID)
+	}
+
 	// Per-env kernel/initrd lives at /images/pxeboot/<env>/ inside the
 	// FAT ESP (mirrored to iso-root by IsoTarget.Finalize).
 	bootDir := filepath.Join(espMount, "images", "pxeboot", env.ID)
@@ -299,7 +302,7 @@ func installEnvLive(env recipe.BootableEnvironment, r recipe.MediaRecipe, tgt ta
 		return fmt.Errorf("extract boot files for %s: %w", env.ID, err)
 	}
 
-	options := envBootOptions(livemedia.SelinuxKargs(kernelcmdline.Live(env.ID, label), liveLabelled, false), boot, r)
+	options := envBootOptions(kernelcmdline.Live(env.ID, label), boot, r)
 	isDefault := env.ID == r.DefaultBoot
 	if err := install.WriteBLSEntry(espMount, env.ID, envTitle(env, "live"), tgt.KernelPath(env.ID), tgt.InitrdPath(env.ID), envDevicetree(boot, tgt.DevicetreePath(env.ID)), options, isDefault); err != nil {
 		return err
