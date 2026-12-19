@@ -28,37 +28,43 @@ import (
 // src is either an https URL of the artifact directory (containing
 // SHA256SUMS) or a local directory laid out the same way — the local
 // form is what CI uses to e2e this path offline.
-func buildFromDdiForPlatform(src, stem, label, workdir, out, platform string) {
-	if err := os.MkdirAll(workdir, 0o755); err != nil {
+func buildFromDdiForPlatform(src, stem, label, workdir, out, platform string, permissive bool) {
+	if err := buildDdi(src, stem, label, workdir, out, platform, "", permissive); err != nil {
 		log.Fatal(err)
+	}
+}
+
+func buildDdi(src, stem, label, workdir, out, platform, sdBoot string, permissive bool) error {
+	if err := os.MkdirAll(workdir, 0o755); err != nil {
+		return err
 	}
 	fetch := newDdiFetcher(src)
 
 	manifest, err := fetch.bytes("SHA256SUMS")
 	if err != nil {
-		log.Fatalf("SHA256SUMS: %v", err)
+		return fmt.Errorf("SHA256SUMS: %w", err)
 	}
 	rel, err := purefs.ResolveDdiRelease(string(manifest), stem)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	log.Printf(">>> DDI release %s: uki=%s root=%s", rel.Version, rel.UKI, rel.Root)
 
 	ukiBytes, err := fetch.bytes(rel.UKI)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	verifySha(rel.UKI, ukiBytes, rel.UKISHA)
 	sections, err := purefs.ExtractUKI(ukiBytes)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	log.Printf(">>> UKI: kernel %d bytes, initrd %d bytes (baked cmdline: %q — replaced for live boot)",
 		len(sections.Linux), len(sections.Initrd), sections.Cmdline)
 
 	overlay, err := purefs.BuildInitrdOverlayScriptsOnly(tacklebox.DracutModules)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	initrd := append(overlay, sections.Initrd...)
 
@@ -68,9 +74,20 @@ func buildFromDdiForPlatform(src, stem, label, workdir, out, platform string) {
 	sfsName := envID + ".rootfs.sfs"
 	sfsPath := filepath.Join(workdir, sfsName)
 	if err := fetch.toFile(rel.Root, rel.RootSHA, sfsPath); err != nil {
-		log.Fatal(err)
+		return err
 	}
 	log.Printf(">>> root EROFS: %d bytes", mustStatSize(sfsPath))
+
+	rf, err := os.Open(sfsPath)
+	if err != nil {
+		return err
+	}
+	labelled, err := purefs.ErofsRootHasSELinux(rf)
+	_ = rf.Close()
+	if err != nil {
+		return fmt.Errorf("SELinux labels: %w", err)
+	}
+	log.Printf(">>> SELinux labels: %t", labelled)
 
 	// No image tree, so no image-shipped loader: the host's systemd-boot
 	// drives the extracted kernel/initrd via a BLS entry with live kargs.
@@ -79,21 +96,24 @@ func buildFromDdiForPlatform(src, stem, label, workdir, out, platform string) {
 	// BOOTAA64.EFI, never a hardcoded BOOTX64.EFI.
 	arch, err := purefs.EffectivePlatformArch(platform)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	bootName, _, err := purefs.UEFIBootNames(arch)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	sdBoot := "/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
-	if arch == "arm64" {
-		sdBoot = "/usr/lib/systemd/boot/efi/systemd-bootaa64.efi"
+	if sdBoot == "" {
+		sdBoot = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+		if arch == "arm64" {
+			sdBoot = "/usr/lib/systemd/boot/efi/systemd-bootaa64.efi"
+		}
 	}
 	if _, err := os.Stat(sdBoot); err != nil {
-		log.Fatal("DDI mode needs the host systemd-boot (install systemd-boot-efi): the artifact set ships only a UKI, whose baked cmdline cannot mount a live ISO root")
+		return fmt.Errorf("DDI mode needs the host systemd-boot (install systemd-boot-efi): the artifact set ships only a UKI, whose baked cmdline cannot mount a live ISO root")
 	}
 
 	kargs := livemedia.LiveKargs(envID, label, sfsName, "")
+	kargs = livemedia.SelinuxKargs(kargs, labelled, permissive)
 	kernelPath := livemedia.KernelPath(envID)
 	initrdPath := livemedia.InitrdPath(envID)
 	entry := fmt.Sprintf("title %s %s (live)\nlinux %s\ninitrd %s\noptions %s\n",
@@ -111,13 +131,13 @@ func buildFromDdiForPlatform(src, stem, label, workdir, out, platform string) {
 		{Path: kernelPath, Source: kernelSrc},
 		{Path: initrdPath, Source: initrdSrc},
 	}); err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	log.Printf(">>> authoring ISO")
 	f, err := os.Create(out)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	inputs := []purefs.IsoInput{
 		{Path: "/" + livemedia.ReleaseNotesName, Size: int64(len(livemedia.ReleaseNotes)), Source: purefs.StringSource(livemedia.ReleaseNotes)},
@@ -128,13 +148,15 @@ func buildFromDdiForPlatform(src, stem, label, workdir, out, platform string) {
 		{Path: "/LiveOS/" + sfsName, Size: mustStatSize(sfsPath), Source: purefs.FileSource(sfsPath)},
 	}
 	if err := purefs.WriteIso9660(f, label, inputs, "/EFI/efi.img"); err != nil {
-		log.Fatal(err)
+		_ = f.Close()
+		return err
 	}
 	if err := f.Close(); err != nil {
-		log.Fatal(err)
+		return err
 	}
 	st, _ := os.Stat(out)
 	log.Printf(">>> done: %s (%.1f GB)", out, float64(st.Size())/1e9)
+	return nil
 }
 
 // bytesFileSource persists b at path once and serves it from disk — the

@@ -291,7 +291,7 @@ func main() {
 		if *liveSource {
 			log.Fatal("--live-source-receipt: --ddi media has no verified overlay to bind; refusing")
 		}
-		buildFromDdiForPlatform(*ddi, *ddiStem, *label, *workdir, *out, *platform)
+		buildFromDdiForPlatform(*ddi, *ddiStem, *label, *workdir, *out, *platform, *permissive)
 		return
 	}
 	cfg := pureBuildConfig{

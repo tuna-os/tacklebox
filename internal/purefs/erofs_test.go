@@ -1,6 +1,8 @@
 package purefs
 
 import (
+	"bytes"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -115,4 +117,105 @@ func TestWriteErofsSELinuxLabels(t *testing.T) {
 			t.Errorf("%s: want %q (err %v)\n%s", path, want, err, out)
 		}
 	}
+}
+
+func TestErofsRootHasSELinux(t *testing.T) {
+	buildImage := func(labelled bool) []byte {
+		store := &oci.MemStore{}
+		root := &oci.Node{Type: oci.TypeDir, Mode: 0o755, Children: map[string]*oci.Node{}}
+		addFile(t, store, root, "etc/os-release", "NAME=TunaOS\n", 0o644, 0, 0)
+		if labelled {
+			root.Xattrs = map[string][]byte{"security.selinux": []byte("system_u:object_r:root_t:s0\x00")}
+		}
+		var buf bytes.Buffer
+		if err := WriteErofs(root, store, &buf, 0); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want bool
+	}{
+		{"labelled-writeerofs", buildImage(true), true},
+		{"unlabelled-writeerofs", buildImage(false), false},
+		{"short-non-erofs", []byte("not erofs"), false},
+		{"zero-non-erofs", make([]byte, 4096), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ErofsRootHasSELinux(bytes.NewReader(tc.data))
+			if err != nil {
+				t.Fatalf("ErofsRootHasSELinux: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("got %t, want %t", got, tc.want)
+			}
+		})
+	}
+
+	// Extended 64-byte root inode with inline security.selinux xattr (as mkfs.erofs emits).
+	t.Run("extended-inode-inline-selinux", func(t *testing.T) {
+		img := make([]byte, 2*blkSize)
+		le := binary.LittleEndian
+		sb := img[erofsSBOffset:]
+		le.PutUint32(sb[0:], erofsMagic)
+		sb[12] = blkBits
+		le.PutUint16(sb[14:], 0) // root_nid = 0
+		le.PutUint32(sb[40:], 1) // meta_blkaddr = 1
+
+		ino := img[blkSize:]
+		le.PutUint16(ino[0:], 1) // extended inode (64 bytes)
+		val := []byte("system_u:object_r:root_t:s0\x00")
+		inlineSize := (4 + len("selinux") + len(val) + 3) &^ 3
+		icount := 1 + inlineSize/4
+		le.PutUint16(ino[2:], uint16(icount))
+		// ibody starts at ino[64:]; inline xattr starts at +12.
+		x := ino[64+12:]
+		x[0] = byte(len("selinux"))
+		x[1] = xattrIdxSecurity
+		le.PutUint16(x[2:], uint16(len(val)))
+		copy(x[4:], "selinux")
+		copy(x[4+len("selinux"):], val)
+
+		got, err := ErofsRootHasSELinux(bytes.NewReader(img))
+		if err != nil {
+			t.Fatalf("ErofsRootHasSELinux: %v", err)
+		}
+		if !got {
+			t.Error("got false, want true for extended inode with inline security.selinux")
+		}
+	})
+
+	// Compact inode with a user.foo xattr only (no security.selinux).
+	t.Run("compact-inode-non-selinux-xattr", func(t *testing.T) {
+		img := make([]byte, 2*blkSize)
+		le := binary.LittleEndian
+		sb := img[erofsSBOffset:]
+		le.PutUint32(sb[0:], erofsMagic)
+		sb[12] = blkBits
+		le.PutUint16(sb[14:], 0)
+		le.PutUint32(sb[40:], 1)
+
+		ino := img[blkSize:]
+		le.PutUint16(ino[0:], 0) // compact inode (32 bytes)
+		val := []byte("bar")
+		inlineSize := (4 + len("foo") + len(val) + 3) &^ 3
+		le.PutUint16(ino[2:], uint16(1+inlineSize/4))
+		x := ino[32+12:]
+		x[0] = byte(len("foo"))
+		x[1] = 1 // EROFS_XATTR_INDEX_USER
+		le.PutUint16(x[2:], uint16(len(val)))
+		copy(x[4:], "foo")
+		copy(x[4+len("foo"):], val)
+
+		got, err := ErofsRootHasSELinux(bytes.NewReader(img))
+		if err != nil {
+			t.Fatalf("ErofsRootHasSELinux: %v", err)
+		}
+		if got {
+			t.Error("got true, want false when only user.foo xattr is present")
+		}
+	})
 }

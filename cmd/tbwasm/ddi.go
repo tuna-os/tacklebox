@@ -104,12 +104,17 @@ func buildDdiIso(_ js.Value, args []js.Value) any {
 		if err := rootArena.Seal(); err != nil {
 			return nil, err
 		}
+		labelled, err := purefs.ErofsRootHasSELinux(rootArena)
+		if err != nil {
+			return nil, fmt.Errorf("SELinux labels: %w", err)
+		}
 		sfsSource := func() (io.ReadCloser, error) {
 			return rootArena.Open(formatArenaRef("d", 0, sfsSize))
 		}
 		reportMem("ddi-root")
 
 		kargs := livemedia.LiveKargs(envID, label, sfsName, "")
+		kargs = livemedia.SelinuxKargs(kargs, labelled, false)
 		kernelPath := livemedia.KernelPath(envID)
 		initrdPath := livemedia.InitrdPath(envID)
 		entry := fmt.Sprintf("title %s %s (live)\nlinux %s\ninitrd %s\noptions %s\n",
