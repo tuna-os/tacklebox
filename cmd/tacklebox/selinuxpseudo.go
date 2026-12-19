@@ -19,17 +19,19 @@ var selinuxPseudoCmd = &cobra.Command{
 	Args:   cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		exclude, _ := cmd.Flags().GetStringArray("exclude")
-		f, err := os.OpenFile(args[1], os.O_WRONLY|os.O_TRUNC, 0)
+		prefix, _ := cmd.Flags().GetString("prefix")
+		f, err := os.OpenFile(args[1], os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = f.Close() }()
-		_, err = install.WriteSelinuxPseudoFile(args[0], exclude, f)
+		_, err = install.WriteSelinuxPseudoFilePrefixed(args[0], prefix, exclude, f)
 		return err
 	},
 }
 
 func init() {
 	selinuxPseudoCmd.Flags().StringArray("exclude", nil, "root-relative path to skip (repeatable)")
+	selinuxPseudoCmd.Flags().String("prefix", "", "directory the root sits at inside the squashfs (combined layout)")
 	rootCmd.AddCommand(selinuxPseudoCmd)
 }

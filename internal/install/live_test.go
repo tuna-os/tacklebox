@@ -165,7 +165,7 @@ func TestCombinedSquashScript_Compressor(t *testing.T) {
 	t.Cleanup(func() { _ = SetSquashCompressor("") })
 	_ = SetSquashCompressor("xz")
 
-	s := combinedSquashScript([]LiveEnv{{ID: "a", Image: "img"}}, "/usr/bin/mksquashfs", "/tmp/out.sfs", "3", "131072")
+	s := combinedSquashScript([]LiveEnv{{ID: "a", Image: "img"}}, "/usr/bin/mksquashfs", "/tmp/out.sfs", "3", "131072", "", "")
 	if !strings.Contains(s, "-noappend -comp xz -b 131072") {
 		t.Errorf("want xz flags in script:\n%s", s)
 	}
@@ -179,7 +179,7 @@ func TestCombinedSquashScript(t *testing.T) {
 		{ID: "bluefin", Image: "ghcr.io/ublue-os/bluefin:stable"},
 		{ID: "bazzite", Image: "ghcr.io/ublue-os/bazzite:stable"},
 	}
-	s := combinedSquashScript(envs, "/usr/bin/mksquashfs", "/tmp/out.sfs", "3", "131072")
+	s := combinedSquashScript(envs, "/usr/bin/mksquashfs", "/tmp/out.sfs", "3", "131072", "", "")
 
 	for _, want := range []string{
 		"podman image mount 'ghcr.io/ublue-os/bluefin:stable'",
@@ -242,4 +242,24 @@ mkkernel "6.12.0-1.el10.x86_64+debug" noinitrd`
 			t.Fatalf("error not actionable: %s", out)
 		}
 	})
+}
+
+func TestCombinedSquashScriptLabelled(t *testing.T) {
+	envs := []LiveEnv{{ID: "bluefin", Image: "a"}, {ID: "bazzite", Image: "b"}}
+	s := combinedSquashScript(envs, "/usr/bin/mksquashfs", "/tmp/out.sfs", "3", "131072", "/usr/bin/tbox", "/tmp/selinux.pf")
+	for _, id := range []string{"bluefin", "bazzite"} {
+		want := `selinux-pseudo "$STAGE"/'` + id + `' "$PF".env --prefix '` + id + `'`
+		if !strings.Contains(s, want) {
+			t.Errorf("script missing %q:\n%s", want, s)
+		}
+	}
+	for _, want := range []string{"-pf \"$PF\"", `[ "$ALLOK" = 1 ] || : > "$PF"`, "--exclude 'proc'"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("script missing %q:\n%s", want, s)
+		}
+	}
+	plain := combinedSquashScript(envs, "/usr/bin/mksquashfs", "/tmp/out.sfs", "3", "131072", "", "")
+	if strings.Contains(plain, "selinux-pseudo") || strings.Contains(plain, "-pf") {
+		t.Errorf("unlabelled script must not label:\n%s", plain)
+	}
 }

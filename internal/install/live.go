@@ -326,36 +326,88 @@ type LiveEnv struct {
 // any env's image rebuilds the whole combined squashfs (the inherent
 // trade-off of dedup vs per-env caching).
 func InstallLiveCombined(envs []LiveEnv, dstSquashfs, compression string) error {
+	_, err := installLiveCombined(envs, dstSquashfs, compression, false)
+	return err
+}
+
+// InstallLiveCombinedLabelled is InstallLiveCombined with best-effort SELinux
+// labelling (see InstallLiveLabelled). labelled is true only when every env
+// carries labels in the combined squashfs; otherwise it is built unlabelled.
+func InstallLiveCombinedLabelled(envs []LiveEnv, dstSquashfs, compression string) (labelled bool, err error) {
+	return installLiveCombined(envs, dstSquashfs, compression, true)
+}
+
+func installLiveCombined(envs []LiveEnv, dstSquashfs, compression string, label bool) (bool, error) {
 	mountSerialise.Lock()
 	defer mountSerialise.Unlock()
 
 	mksquashfsPath, err := exec.LookPath("mksquashfs")
 	if err != nil {
-		return fmt.Errorf("mksquashfs not found in PATH: %w", err)
+		return false, fmt.Errorf("mksquashfs not found in PATH: %w", err)
+	}
+	tboxPath := ""
+	if label && squashfsXattrPseudo(mksquashfsVersion(mksquashfsPath)) {
+		if tboxPath, err = os.Executable(); err != nil {
+			tboxPath = ""
+		}
 	}
 	level, block := squashParams(compression)
 
 	var cachePath string
 	if ids, ok := resolveImageIDs(envs); ok {
+		if tboxPath != "" {
+			ids = append(ids, "layout=selinux-pf")
+		}
 		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName(ids, level, block))
 		if _, err := os.Stat(cachePath); err == nil {
 			fmt.Printf(">>> [live] combined squashfs cache hit (%d envs)\n", len(envs))
 			touchCacheHit(cachePath)
-			return placeSquashfs(cachePath, dstSquashfs)
+			labelled := false
+			if tboxPath != "" {
+				if _, serr := os.Stat(selinuxSidecar(cachePath)); serr == nil {
+					labelled = true
+					touchCacheHit(selinuxSidecar(cachePath))
+				}
+			}
+			return labelled, placeSquashfs(cachePath, dstSquashfs)
 		}
 	}
 
 	tmpPath, err := tempSquashFile()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.RemoveAll(filepath.Dir(filepath.Dir(tmpPath)))
 
-	fmt.Printf(">>> [live] squashing %d envs into %s (cross-env dedup, podman unshare)\n", len(envs), dstSquashfs)
-	if err := RunUnshare(combinedSquashScript(envs, mksquashfsPath, tmpPath, level, block)); err != nil {
-		return fmt.Errorf("combined squashfs: %w", err)
+	pfPath := ""
+	if tboxPath != "" {
+		pfPath = filepath.Join(filepath.Dir(tmpPath), "selinux.pf")
+		if err := os.WriteFile(pfPath, nil, 0600); err != nil {
+			return false, err
+		}
+		if err := os.Chmod(pfPath, 0666); err != nil {
+			return false, err
+		}
 	}
-	return stashSquashfs(tmpPath, cachePath, dstSquashfs)
+
+	fmt.Printf(">>> [live] squashing %d envs into %s (cross-env dedup, podman unshare)\n", len(envs), dstSquashfs)
+	if err := RunUnshare(combinedSquashScript(envs, mksquashfsPath, tmpPath, level, block, tboxPath, pfPath)); err != nil {
+		return false, fmt.Errorf("combined squashfs: %w", err)
+	}
+	labelled := false
+	if pfPath != "" {
+		st, err := os.Stat(pfPath)
+		labelled = err == nil && st.Size() > 0
+	}
+	if err := stashSquashfs(tmpPath, cachePath, dstSquashfs); err != nil {
+		return labelled, err
+	}
+	if labelled && cachePath != "" {
+		if err := runner.Run("sudo", "touch", selinuxSidecar(cachePath)); err != nil {
+			return false, err
+		}
+	}
+	return labelled, nil
 }
 
 // combinedSquashScript builds the podman-unshare script for the combined
@@ -364,9 +416,18 @@ func InstallLiveCombined(envs []LiveEnv, dstSquashfs, compression string) error 
 // of podman's overlay hash paths), then run mksquashfs once over the
 // staging root. The rbinds live in the unshare session's mount namespace
 // and vanish with it; the trap unmounts are best-effort hygiene.
-func combinedSquashScript(envs []LiveEnv, mksquashfsPath, tmpPath, level, block string) string {
+//
+// A non-empty tboxPath/pfPath pair labels the squashfs: each env's tree is
+// walked with the hidden selinux-pseudo subcommand (prefixed by the env ID)
+// and the per-env files are concatenated into pfPath. If any env yields no
+// labels, pfPath is truncated so a partly-labelled root is never built.
+func combinedSquashScript(envs []LiveEnv, mksquashfsPath, tmpPath, level, block, tboxPath, pfPath string) string {
 	var b strings.Builder
 	b.WriteString("set -eu\nSTAGE=$(mktemp -d)\n")
+	label := tboxPath != "" && pfPath != ""
+	if label {
+		fmt.Fprintf(&b, "TBOX=%s\nPF=%s\nALLOK=1\n: > \"$PF\"\n", shellEsc(tboxPath), shellEsc(pfPath))
+	}
 
 	b.WriteString("trap '")
 	for _, e := range envs {
@@ -383,15 +444,54 @@ func combinedSquashScript(envs []LiveEnv, mksquashfsPath, tmpPath, level, block 
 		fmt.Fprintf(&b, "M=$(podman image mount %s)\n", shellEsc(e.Image))
 		fmt.Fprintf(&b, "mkdir -p \"$STAGE\"/%s\n", shellEsc(e.ID))
 		fmt.Fprintf(&b, "mount --rbind \"$M\" \"$STAGE\"/%s\n", shellEsc(e.ID))
+		if label {
+			var excl strings.Builder
+			for _, x := range squashExcludes {
+				fmt.Fprintf(&excl, " --exclude %s", shellEsc(x))
+			}
+			fmt.Fprintf(&b, `if "$TBOX" selinux-pseudo "$STAGE"/%[1]s "$PF".env --prefix %[1]s%[2]s 2>"$PF.err"; then
+  if [ -s "$PF".env ]; then cat "$PF".env >> "$PF"; else ALLOK=0; echo "::warning title=no SELinux policy in combined env::%[3]s"; fi
+else
+  ALLOK=0; echo "::warning title=selinux-pseudo failed::%[3]s $(head -c 2000 "$PF.err" | tr '\n' ' ')"
+fi
+`, shellEsc(e.ID), excl.String(), strings.ReplaceAll(e.ID, "'", ""))
+		}
 		for _, x := range excludes {
 			excludeArgs = append(excludeArgs, shellEsc(e.ID+"/"+x))
 		}
 	}
 
-	fmt.Fprintf(&b, `%s "$STAGE" %s \
+	if !label {
+		fmt.Fprintf(&b, `%s "$STAGE" %s \
   -noappend %s -b %s \
   -processors 4 \
   -e %s
+`, mksquashfsPath, shellEsc(tmpPath), squashCompArgs(level), block, strings.Join(excludeArgs, " "))
+		return b.String()
+	}
+	// All envs labelled or none: a partly-labelled root must never boot enforcing.
+	fmt.Fprintf(&b, `[ "$ALLOK" = 1 ] || : > "$PF"
+squash() {
+  %[1]s "$STAGE" %[2]s "$@" \
+    -noappend %[3]s -b %[4]s \
+    -processors 4 \
+    -e %[5]s
+}
+if [ -s "$PF" ]; then
+  N=$(wc -l < "$PF")
+  echo ">>> [live] combined selinux pseudo file: $N lines"
+  VER=$(%[1]s -version | head -n1)
+  echo "$VER"
+  if squash -pf "$PF" >"$PF.log" 2>&1; then
+    echo "::notice title=SELinux labels embedded::$N pseudo-file lines"
+  else
+    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')"
+    : > "$PF"
+    squash
+  fi
+else
+  squash
+fi
 `, mksquashfsPath, shellEsc(tmpPath), squashCompArgs(level), block, strings.Join(excludeArgs, " "))
 	return b.String()
 }

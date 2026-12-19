@@ -416,10 +416,16 @@ func installEnvsLiveCombined(r recipe.MediaRecipe, tgt target.Target, storeMount
 		envs = append(envs, install.LiveEnv{ID: e.ID, Image: e.Image})
 	}
 	sfs := filepath.Join(storeMount, kernelcmdline.CombinedSquashName)
+	var combinedLabelled bool
 	if err := track("install:combined", func() error {
-		return install.InstallLiveCombined(envs, sfs, r.SharedStore.Compression)
+		var err error
+		combinedLabelled, err = install.InstallLiveCombinedLabelled(envs, sfs, r.SharedStore.Compression)
+		return err
 	}); err != nil {
 		return fmt.Errorf("combined squashfs: %w", err)
+	}
+	if combinedLabelled {
+		fmt.Println(">>> [live] combined squashfs carries SELinux labels; live entries boot enforcing")
 	}
 
 	for _, env := range localEnvs {
@@ -440,7 +446,7 @@ func installEnvsLiveCombined(r recipe.MediaRecipe, tgt target.Target, storeMount
 			return fmt.Errorf("extract boot files for %s: %w", env.ID, err)
 		}
 
-		options := envBootOptions(kernelcmdline.LiveCombined(env.ID, label), boot, r)
+		options := envBootOptions(livemedia.SelinuxKargs(kernelcmdline.LiveCombined(env.ID, label), combinedLabelled, false), boot, r)
 		isDefault := env.ID == r.DefaultBoot
 		if err := install.WriteBLSEntry(espMount, env.ID, envTitle(env, "live"), tgt.KernelPath(env.ID), tgt.InitrdPath(env.ID), envDevicetree(boot, tgt.DevicetreePath(env.ID)), options, isDefault); err != nil {
 			return err

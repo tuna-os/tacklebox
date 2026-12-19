@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tuna-os/tacklebox/internal/install"
+	"github.com/tuna-os/tacklebox/internal/recipe"
 	"github.com/tuna-os/tacklebox/internal/runner"
 	"github.com/tuna-os/tacklebox/internal/target"
 )
@@ -120,5 +121,70 @@ func TestSelinuxPseudoCommand(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(out); len(got) != 0 {
 		t.Errorf("expected empty, got %q", got)
+	}
+}
+
+func combinedOptions(t *testing.T, label bool) string {
+	m := newMockRunner(t)
+	withLiveTestEnv(t, m)
+	pinLabelledSquashfs(t, label)
+	a, b := baseTestEnv("alpha"), baseTestEnv("beta")
+	seedImage(t, m, &a, extractSeed{arch: "x86_64"})
+	seedImage(t, m, &b, extractSeed{arch: "x86_64"})
+	r := liveRecipe(a, b)
+	r.SharedStore = recipe.SharedStore{Dedup: true, DedupLayout: "combined", Compression: "zstd"}
+	storeMount, espMount := t.TempDir(), t.TempDir()
+	tgt := &fakeIsoTarget{fakeTarget: fakeTarget{mode: target.InstallModeLive}, label: "TBX"}
+	if err := installEnvsLiveCombined(r, tgt, storeMount, espMount, noopTrack, nil); err != nil {
+		t.Fatalf("installEnvsLiveCombined: %v", err)
+	}
+	return optionsOf(t, readEntry(t, espMount, "alpha")) + "\n" + optionsOf(t, readEntry(t, espMount, "beta"))
+}
+
+func TestCombinedLabelledRootBootsEnforcing(t *testing.T) {
+	if opts := combinedOptions(t, true); strings.Contains(opts, "enforcing=0") {
+		t.Errorf("labelled combined squashfs must not boot enforcing=0: %s", opts)
+	}
+}
+
+func TestCombinedUnlabelledRootKeepsEnforcing0(t *testing.T) {
+	if opts := combinedOptions(t, false); strings.Count(opts, "enforcing=0") != 2 {
+		t.Errorf("unlabelled combined squashfs must keep enforcing=0: %s", opts)
+	}
+}
+
+// The combined script passes a not-yet-existing "$PF".env as OUT_FILE; the
+// command must create it (regression: it used to fail with ENOENT, silently
+// forcing every combined ISO back to unlabelled enforcing=0).
+func TestSelinuxPseudoCommandCreatesOutputWithPrefix(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"etc/selinux/config": "SELINUX=enforcing\nSELINUXTYPE=targeted\n",
+		"etc/selinux/targeted/contexts/files/file_contexts": "/.*\tsystem_u:object_r:default_t:s0\n/\t-d\tsystem_u:object_r:root_t:s0\n",
+	}
+	for n, b := range files {
+		p := filepath.Join(root, n)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(t.TempDir(), "pf.env") // deliberately not created
+	if err := selinuxPseudoCmd.Flags().Set("prefix", "envA"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = selinuxPseudoCmd.Flags().Set("prefix", "") })
+	if err := selinuxPseudoCmd.RunE(selinuxPseudoCmd, []string{root, out}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(got)
+	if !strings.Contains(s, `"/envA" x security.selinux=0x`) || !strings.Contains(s, `"/envA/etc/selinux/config" x`) {
+		t.Errorf("pseudo file:\n%s", s)
 	}
 }

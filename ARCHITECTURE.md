@@ -208,9 +208,10 @@ unchanged; the producer must supply the complete descriptor.
 
 ## Live media security limitations
 
-Per-env squashfs entries of an image that ships a policy carry labels from the
-image's own `file_contexts` (a mksquashfs pseudo file, squashfs-tools 4.6 or
-later, no privileged xattr write) and boot enforcing. Combined, delta,
+Per-env and combined squashfs entries of an image that ships a policy carry
+labels from the image's own `file_contexts` (a mksquashfs pseudo file,
+squashfs-tools 4.6 or later, no privileged xattr write; a combined squashfs is
+labelled only if every env is) and boot enforcing. Delta,
 offline-store and unlabelled squashfs entries, and unlabelled DDI EROFS roots,
 still request `enforcing=0` (#281). The native/browser OCI builders and
 labelled DDI roots also boot enforcing.
