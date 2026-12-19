@@ -38,15 +38,17 @@ Tacklebox:
 ### Live media
 
 Native and browser OCI builds label the live root of an image with an SELinux
-policy and do not request permissive mode. Squashfs and DDI live ISOs request
-**SELinux permissive mode** (`enforcing=0`) for the entire live session, even
-if the source image uses SELinux to enforce access rules. This does not
-describe the SELinux mode of an installed system; verify that system's policy
-and mode independently.
+policy and do not request permissive mode, and DDI builds omit `enforcing=0`
+when the supplied EROFS root already carries SELinux labels. Squashfs live ISOs
+and unlabelled DDI roots request **SELinux permissive mode** (`enforcing=0`) for
+the entire live session, even if the source image uses SELinux to enforce access
+rules. This does not describe the SELinux mode of an installed system; verify
+that system's policy and mode independently.
 
-Squashfs and DDI assembly does not reliably retain the SELinux labels that a
-boot with SELinux enforcement needs. If you remove `enforcing=0` there,
-unlabeled live roots can fail to boot. See [the architecture notes](ARCHITECTURE.md#live-media-security-limitations)
+Squashfs assembly does not reliably retain the SELinux labels that a
+boot with SELinux enforcement needs, and unlabelled DDI roots lack them. If you
+remove `enforcing=0` there, unlabeled live roots can fail to boot. See
+[the architecture notes](ARCHITECTURE.md#live-media-security-limitations)
 for the build constraints and the separate downgrade of dm-verity in DDI media.
 
 The live installer can run with elevated privileges, passwordless autologin

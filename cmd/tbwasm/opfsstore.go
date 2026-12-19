@@ -231,6 +231,36 @@ func (a *opfsArena) Open(ref string) (io.ReadCloser, error) {
 	return &opfsSliceReader{blob: slice, size: ln}, nil
 }
 
+// ReadAt implements io.ReaderAt against the arena's current content.
+func (a *opfsArena) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, fmt.Errorf("negative offset %d", off)
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= a.off {
+		return 0, io.EOF
+	}
+	ln := int64(len(p))
+	if off+ln > a.off {
+		ln = a.off - off
+	}
+	rc, err := a.Open(formatArenaRef(a.prefix, off, ln))
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rc.Close() }()
+	n, err := io.ReadFull(rc, p[:ln])
+	if err != nil {
+		return n, err
+	}
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
 func (a *opfsArena) Destroy() error {
 	if a.destroyed {
 		return nil

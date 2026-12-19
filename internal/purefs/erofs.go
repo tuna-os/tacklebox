@@ -421,3 +421,105 @@ func parentNid(in *inode) uint64 {
 	}
 	return in.nid
 }
+
+// ErofsRootHasSELinux reports whether an EROFS image's root inode carries a
+// security.selinux extended attribute (inline or in the shared xattr table).
+// Non-EROFS inputs return false, nil so callers can treat unlabelled or
+// non-EROFS roots conservatively.
+func ErofsRootHasSELinux(r io.ReaderAt) (bool, error) {
+	const sbLen = 128
+	var sb [sbLen]byte
+	if err := readAtExact(r, sb[:], erofsSBOffset); err != nil {
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return false, nil
+		}
+		return false, err
+	}
+	le := binary.LittleEndian
+	if le.Uint32(sb[0:4]) != erofsMagic {
+		return false, nil
+	}
+	blkszbits := sb[12]
+	if blkszbits < 9 || blkszbits > 16 {
+		return false, fmt.Errorf("erofs: invalid blkszbits %d", blkszbits)
+	}
+	blkSize := int64(1) << blkszbits
+	rootNid := le.Uint16(sb[14:16])
+	metaBlk := le.Uint32(sb[40:44])
+	xattrBlk := le.Uint32(sb[44:48])
+
+	inodeOff := int64(metaBlk)*blkSize + int64(rootNid)*slotSize
+	var ino [4]byte
+	if err := readAtExact(r, ino[:], inodeOff); err != nil {
+		return false, fmt.Errorf("erofs: read root inode: %w", err)
+	}
+	icount := int(le.Uint16(ino[2:4]))
+	if icount == 0 {
+		return false, nil
+	}
+	inodeSize := int64(32)
+	if le.Uint16(ino[0:2])&1 != 0 {
+		inodeSize = 64
+	}
+	ibodySize := 12 + (icount-1)*4
+	ibody := make([]byte, ibodySize)
+	if err := readAtExact(r, ibody, inodeOff+inodeSize); err != nil {
+		return false, fmt.Errorf("erofs: read root xattrs: %w", err)
+	}
+	sharedCount := int(ibody[4])
+	if 12+sharedCount*4 > ibodySize {
+		return false, fmt.Errorf("erofs: truncated xattr ibody")
+	}
+	for i := 0; i < sharedCount; i++ {
+		if xattrBlk == 0 {
+			return false, fmt.Errorf("erofs: shared xattr referenced with xattr_blkaddr=0")
+		}
+		id := le.Uint32(ibody[12+i*4:])
+		off := int64(xattrBlk)*blkSize + int64(id)*4
+		var hdr [4]byte
+		if err := readAtExact(r, hdr[:], off); err != nil {
+			return false, fmt.Errorf("erofs: read shared xattr: %w", err)
+		}
+		nameLen := int(hdr[0])
+		if hdr[1] == xattrIdxSecurity && nameLen == len("selinux") && le.Uint16(hdr[2:4]) > 0 {
+			var name [len("selinux")]byte
+			if err := readAtExact(r, name[:], off+4); err != nil {
+				return false, fmt.Errorf("erofs: read shared xattr name: %w", err)
+			}
+			if string(name[:]) == "selinux" {
+				return true, nil
+			}
+		}
+	}
+	for pos := 12 + sharedCount*4; pos+4 <= ibodySize; {
+		nameLen := int(ibody[pos])
+		nameIdx := ibody[pos+1]
+		valSize := int(le.Uint16(ibody[pos+2 : pos+4]))
+		if pos+4+nameLen > ibodySize {
+			return false, fmt.Errorf("erofs: truncated inline xattr")
+		}
+		if nameIdx == xattrIdxSecurity && nameLen == len("selinux") && valSize > 0 && string(ibody[pos+4:pos+4+nameLen]) == "selinux" {
+			return true, nil
+		}
+		pos += (4 + nameLen + valSize + 3) &^ 3
+	}
+	return false, nil
+}
+
+func readAtExact(r io.ReaderAt, p []byte, off int64) error {
+	for len(p) > 0 {
+		n, err := r.ReadAt(p, off)
+		p = p[n:]
+		off += int64(n)
+		if err != nil {
+			if err == io.EOF && len(p) == 0 {
+				return nil
+			}
+			return err
+		}
+		if n == 0 {
+			return io.ErrUnexpectedEOF
+		}
+	}
+	return nil
+}

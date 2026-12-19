@@ -200,7 +200,7 @@ unchanged; the producer must supply the complete descriptor.
 ## Live media security limitations
 
 Live ISO boot entries without a labelled root request `enforcing=0`: per-env,
-combined and delta squashfs layouts and the DDI paths.
+combined and delta squashfs layouts, and unlabelled DDI EROFS roots.
 On SELinux-enabled images this means **permissive mode for the entire live
 session**: denials may be logged, but SELinux policy does not block access.
 This is a downgrade from an enforcing source image. It does not disable Unix
@@ -211,11 +211,13 @@ The rootless image mounts used by the squashfs pipeline do not expose the
 (`internal/install/treediff.go`). The pure-Go OCI paths label every
 file from the image's own `file_contexts` (`internal/selinux`), and the live
 entry of a labelled image has no `enforcing=0` (`purebuild --selinux-permissive`
-keeps it). DDI entries request
-permissive mode even if the supplied EROFS root is already labeled. Removing
-`enforcing=0` alone is therefore not a general fix: an unlabeled live root can
-fail before the installer starts. The writable live overlay is ephemeral, so
-an autorelabel-and-reboot cycle cannot persist its labels across live boots.
+keeps it). The native and browser DDI builders inspect the supplied EROFS
+root's `security.selinux` xattr (`purefs.ErofsRootHasSELinux`) and omit
+`enforcing=0` when the root is labelled (`purebuild --selinux-permissive` keeps
+it). Removing `enforcing=0` on unlabelled roots alone is therefore not a
+general fix: an unlabeled live root can fail before the installer starts. The
+writable live overlay is ephemeral, so an autorelabel-and-reboot cycle cannot
+persist its labels across live boots.
 
 Every generated live ISO carries `/RELEASE-NOTES.txt` with this limitation,
 shared by the shell, native pure-Go and browser builders through
