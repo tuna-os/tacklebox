@@ -1,0 +1,59 @@
+name: cache-report
+
+# Report-only snapshot of this repository's Actions cache usage and of the jobs
+# that use the build caches, through scripts/ci-cache-report.sh. It writes a
+# markdown summary and a JSON file, uploaded as a cache-report-<date> artifact
+# kept 90 days. It writes nothing else, deletes nothing and publishes nothing.
+#
+# Why a 14-day window and a 90-day artifact: ci-reaper deletes completed runs
+# older than 14 days, so job-time history older than that is gone from the API.
+# Each report is therefore kept on its own, for the before/after comparison of
+# the run_id -> content-hash cache keys (issue #571): dispatch it for a baseline
+# and again about two weeks later.
+
+on:
+  schedule:
+    - cron: '43 5 * * 2'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Job-time window in days (ci-reaper keeps 14)'
+        required: false
+        default: '14'
+        type: string
+
+concurrency:
+  group: cache-report
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      DAYS: ${{ inputs.days || '14' }}
+      REPORT_JSON: cache-report.json
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: report cache usage and job times
+        run: scripts/ci-cache-report.sh
+
+      - name: date stamp
+        id: date
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: cache-report-${{ steps.date.outputs.date }}
+          path: cache-report.json
+          retention-days: 90
+          if-no-files-found: error
