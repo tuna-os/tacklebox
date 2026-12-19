@@ -805,9 +805,7 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	}
 
 	liveKargs := livemedia.LiveKargs(envID, cfg.Label, sfsName, "")
-	if labelled && !cfg.Permissive {
-		liveKargs = livemedia.EnforcingKargs(liveKargs)
-	}
+	liveKargs = livemedia.SelinuxKargs(liveKargs, labelled, cfg.Permissive)
 	kargs := purefs.AppendKargs(liveKargs, imageKargs)
 	kernelPath := livemedia.KernelPath(envID)
 	initrdPath := livemedia.InitrdPath(envID)

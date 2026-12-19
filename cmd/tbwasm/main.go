@@ -980,9 +980,7 @@ func buildIsoResult(args []js.Value, withResult bool) any {
 			return nil, err
 		}
 		liveKargs := livemedia.LiveKargs(envID, label, sfsName, "")
-		if labelled {
-			liveKargs = livemedia.EnforcingKargs(liveKargs)
-		}
+		liveKargs = livemedia.SelinuxKargs(liveKargs, labelled, false)
 		kargs := purefs.AppendKargs(liveKargs, imageKargs)
 		kernelPath := livemedia.KernelPath(envID)
 		initrdPath := livemedia.InitrdPath(envID)
