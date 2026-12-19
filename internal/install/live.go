@@ -56,9 +56,10 @@ func InstallLive(image, dstSquashfs, compression string) error {
 // mksquashfs is 4.6 or later and the image ships an SELinux policy, the
 // squashfs also carries security.selinux labels from the image's own
 // file_contexts (a pseudo file built inside the same unshare), and the
-// returned labelled is true: the caller may then boot it enforcing. With no
-// policy or an older mksquashfs the output is that of InstallLive and
-// labelled is false. The VFS-store variant is never labelled.
+// returned labelled is true. Labelling is best-effort: if the walk or
+// mksquashfs -pf fails, the build falls back to an unlabelled squash with a CI
+// warning and labelled is false. Boot arguments are unchanged either way. With
+// no policy or an older mksquashfs the output is that of InstallLive. The VFS-store variant is never labelled.
 func InstallLiveLabelled(image, dstSquashfs, compression string) (labelled bool, err error) {
 	if vfsStorePath != "" {
 		return false, InstallLive(image, dstSquashfs, compression)
@@ -161,31 +162,39 @@ trap 'podman image unmount %s' EXIT
 		for _, x := range squashExcludes {
 			fmt.Fprintf(&excl, " --exclude %s", shellEsc(x))
 		}
+		// Best-effort: a failed walk or a rejected -pf leaves the build
+		// unlabelled (empty pseudo file) with a CI warning, never a failure.
 		script = fmt.Sprintf(`set -eu
-MOUNT=$(podman image mount %s)
-trap 'podman image unmount %s' EXIT
-%s selinux-pseudo "$MOUNT" %s%s
+MOUNT=$(podman image mount %[1]s)
+trap 'podman image unmount %[1]s' EXIT
+PF=%[4]s
+%[3]s selinux-pseudo "$MOUNT" "$PF"%[5]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')"; : > "$PF"; }
 squash() {
-  %s "$MOUNT" %s "$@" \
-    -noappend %s -b %s \
+  %[6]s "$MOUNT" %[2]s "$@" \
+    -noappend %[7]s -b %[8]s \
     -processors 4 \
     -e proc -e sys -e dev -e run -e tmp \
     -e var/lib/containers/storage
 }
-if [ -s %s ]; then
-  echo ">>> [live] selinux pseudo file: $(wc -l < %s) lines"
-  %s -version | head -n1
-  # No fallback: a pseudo file mksquashfs rejects must fail the build, not
-  # quietly ship an unlabelled medium.
-  squash -pf %s || { echo ">>> [live] mksquashfs -pf failed"; exit 1; }
+if [ -s "$PF" ]; then
+  N=$(wc -l < "$PF")
+  echo ">>> [live] selinux pseudo file: $N lines"
+  VER=$(%[6]s -version | head -n1)
+  echo "$VER"
+  if squash -pf "$PF" >"$PF.log" 2>&1; then
+    echo "::notice title=SELinux labels embedded::$N pseudo-file lines"
+  else
+    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')"
+    : > "$PF"
+    squash
+  fi
 else
   squash
 fi`,
-			shellEsc(image), shellEsc(image),
+			shellEsc(image), shellEsc(tmpPath),
 			shellEsc(tboxPath), shellEsc(pfPath), excl.String(),
-			mksquashfsPath, shellEsc(tmpPath),
-			squashCompArgs(level), block,
-			shellEsc(pfPath), shellEsc(pfPath), mksquashfsPath, shellEsc(pfPath))
+			mksquashfsPath,
+			squashCompArgs(level), block)
 	}
 
 	fmt.Printf(">>> [live] squashing %s -> %s (podman unshare)\n", image, dstSquashfs)

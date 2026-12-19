@@ -25,7 +25,7 @@ func pinLabelledSquashfs(t *testing.T, label bool) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	prev := runner.RunFn
 	t.Cleanup(func() { runner.RunFn = prev })
-	re := regexp.MustCompile(`(\S*selinux\.pf)`)
+	re := regexp.MustCompile(`/[^'"\s]*selinux\.pf`)
 	runner.RunFn = func(in io.Reader, name string, args ...string) error {
 		for _, a := range args {
 			if mm := re.FindString(a); label && mm != "" && strings.Contains(a, "selinux-pseudo") {

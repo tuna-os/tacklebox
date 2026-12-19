@@ -683,6 +683,33 @@ func TestInstallLiveLabelled_OldSquashfsToolsBuildsAsToday(t *testing.T) {
 	}
 }
 
+func TestInstallLiveLabelled_ScriptIsBestEffort(t *testing.T) {
+	origRoot := stagingRoot
+	t.Cleanup(func() { SetStagingRoot(origRoot) })
+	SetStagingRoot(t.TempDir())
+	m := newMockRunner(t)
+	image := "ghcr.io/test/besteffort:latest"
+	mockPodmanInspect(m, image, "sha256:besteffort-id")
+	orig := mksquashfsVersion
+	t.Cleanup(func() { mksquashfsVersion = orig })
+	mksquashfsVersion = func(string) string { return "mksquashfs version 4.6.1 (2023/03/25)" }
+	if _, err := InstallLiveLabelled(image, filepath.Join(t.TempDir(), "out.sfs"), ""); err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Join(m.callStrings(), "\n")
+	for _, want := range []string{
+		"title=selinux-pseudo failed", "squash -pf", "::warning title=mksquashfs -pf rejected",
+		"::notice title=SELinux labels embedded", ": > \"$PF\"\n    squash\n",
+	} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("script missing %q:\n%s", want, calls)
+		}
+	}
+	if strings.Contains(calls, "exit 1") {
+		t.Errorf("labelled path must not fail the build:\n%s", calls)
+	}
+}
+
 func TestInstallLiveLabelled_NewSquashfsToolsPassesPseudoFile(t *testing.T) {
 	origRoot := stagingRoot
 	t.Cleanup(func() { SetStagingRoot(origRoot) })
@@ -711,7 +738,7 @@ func pinLabellingUnshare(t *testing.T, m *mockRunner) {
 	t.Helper()
 	prev := runner.RunFn
 	t.Cleanup(func() { runner.RunFn = prev })
-	re := regexp.MustCompile(`(\S*selinux\.pf)`)
+	re := regexp.MustCompile(`/[^'"\s]*selinux\.pf`)
 	runner.RunFn = func(in io.Reader, name string, args ...string) error {
 		for _, a := range args {
 			if strings.Contains(a, "selinux-pseudo") {
