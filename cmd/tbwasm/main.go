@@ -900,7 +900,9 @@ func buildIsoResult(args []js.Value, withResult bool) any {
 			return nil, err
 		}
 		defer cleanup(sfsArena)
-		if err := purefs.WriteErofs(root, store, arenaWriter{sfsArena}, 0); err != nil {
+		if err := writeBuffered(arenaWriter{sfsArena}, "EROFS output", func(w io.Writer) error {
+			return purefs.WriteErofs(root, store, w, 0)
+		}); err != nil {
 			return nil, err
 		}
 		reportMem("erofs")
@@ -1099,7 +1101,9 @@ func buildIsoResult(args []js.Value, withResult bool) any {
 		// Verified offline installation sources ride alongside the live
 		// rootfs (empty when the request pins no source identity).
 		inputs = append(inputs, offlineLayout...)
-		if err := purefs.WriteIso9660(jw, label, inputs, "/EFI/efi.img"); err != nil {
+		if err := writeBuffered(jw, "ISO output", func(w io.Writer) error {
+			return purefs.WriteIso9660(w, label, inputs, "/EFI/efi.img")
+		}); err != nil {
 			return nil, err
 		}
 		emitProgress("iso", 1, 1)

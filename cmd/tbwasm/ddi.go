@@ -154,7 +154,9 @@ func buildDdiIso(_ js.Value, args []js.Value) any {
 			{Path: initrdPath, Size: int64(len(initrd)), Source: bytesSource(initrd)},
 			{Path: "/LiveOS/" + sfsName, Size: sfsSize, Source: sfsSource},
 		}
-		if err := purefs.WriteIso9660(jw, label, inputs, "/EFI/efi.img"); err != nil {
+		if err := writeBuffered(jw, "ISO output", func(w io.Writer) error {
+			return purefs.WriteIso9660(w, label, inputs, "/EFI/efi.img")
+		}); err != nil {
 			return nil, err
 		}
 		emitProgress("iso", 1, 1)
@@ -193,7 +195,10 @@ func fetchRootToArena(url, name, wantSha string, arena *opfsArena) error {
 		}
 		body = xr
 	}
-	if _, err := io.Copy(arenaWriter{arena}, body); err != nil {
+	if err := writeBuffered(arenaWriter{arena}, "output", func(w io.Writer) error {
+		_, err := io.Copy(w, body)
+		return err
+	}); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	if wantSha != "" {
