@@ -63,7 +63,9 @@ func TestWriteBufferedNoEmitAfterCallbackError(t *testing.T) {
 	var w countingWriter
 	bad := errors.New("bad")
 	err := writeBuffered(&w, "x", func(o io.Writer) error {
-		o.Write([]byte("partial"))
+		if _, err := o.Write([]byte("partial")); err != nil {
+			return err
+		}
 		return bad
 	})
 	if err != bad {
