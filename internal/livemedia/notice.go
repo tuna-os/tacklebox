@@ -12,10 +12,11 @@ const ReleaseNotes = `Tacklebox live media: security limitations
 The native and browser builders label the live root of an image that ships an
 SELinux policy, and DDI builds omit enforcing=0 when the supplied EROFS root
 carries SELinux labels; their live sessions follow the mode in
-/etc/selinux/config. Per-environment, combined and delta squashfs live entries
-of an image that ships a policy carry labels from build time (squashfs-tools
-4.6 or later) and boot enforcing. Offline-store and unlabelled squashfs entries,
-and unlabelled DDI roots, still include enforcing=0,
+/etc/selinux/config. Per-environment, combined, delta and
+offline-store squashfs live entries of an image that ships a policy carry
+labels from build time (squashfs-tools 4.6 or later) and boot enforcing.
+Images without a policy, builds with an older mksquashfs, builds whose
+labelling failed, and unlabelled DDI roots still include enforcing=0,
 where policy denials are not enforced. Images without SELinux do
 not gain SELinux protection.
 
@@ -26,7 +27,4 @@ and other security mechanisms still apply.
 
 This notice describes the live session, not the installed system. Verify the
 installed system's SELinux policy and mode independently.
-
-Enforcement restoration is tracked at:
-https://github.com/tuna-os/tacklebox/issues/281
 `
