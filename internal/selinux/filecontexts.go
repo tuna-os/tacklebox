@@ -296,6 +296,12 @@ func policyType(root *oci.Node, store oci.BlobStore) string {
 		return ""
 	}
 	defer func() { _ = r.Close() }()
+	return PolicyType(r)
+}
+
+// PolicyType is SELINUXTYPE from the text of /etc/selinux/config, or "" when
+// SELinux is disabled or the type is unusable as a path component.
+func PolicyType(r io.Reader) string {
 	ptype := ""
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {

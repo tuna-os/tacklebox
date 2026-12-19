@@ -660,3 +660,45 @@ func TestFetchToStaging_MissingKVERLineIsAnError(t *testing.T) {
 		t.Errorf("error should say so, got: %v", err)
 	}
 }
+
+func TestInstallLiveLabelled_OldSquashfsToolsBuildsAsToday(t *testing.T) {
+	origRoot := stagingRoot
+	t.Cleanup(func() { SetStagingRoot(origRoot) })
+	SetStagingRoot(t.TempDir())
+	m := newMockRunner(t)
+	image := "ghcr.io/test/oldtools:latest"
+	mockPodmanInspect(m, image, "sha256:oldtools-id")
+	orig := mksquashfsVersion
+	t.Cleanup(func() { mksquashfsVersion = orig })
+	mksquashfsVersion = func(string) string { return "mksquashfs version 4.5.1 (2022/03/17)" }
+
+	labelled, err := InstallLiveLabelled(image, filepath.Join(t.TempDir(), "out.sfs"), "")
+	if err != nil || labelled {
+		t.Fatalf("labelled=%v err=%v", labelled, err)
+	}
+	if m.anyCallContains("selinux-pseudo") || m.anyCallContains("-pf") {
+		t.Errorf("old squashfs-tools must not get a pseudo file: %v", m.callStrings())
+	}
+}
+
+func TestInstallLiveLabelled_NewSquashfsToolsPassesPseudoFile(t *testing.T) {
+	origRoot := stagingRoot
+	t.Cleanup(func() { SetStagingRoot(origRoot) })
+	SetStagingRoot(t.TempDir())
+	m := newMockRunner(t)
+	image := "ghcr.io/test/newtools:latest"
+	mockPodmanInspect(m, image, "sha256:newtools-id")
+	orig := mksquashfsVersion
+	t.Cleanup(func() { mksquashfsVersion = orig })
+	mksquashfsVersion = func(string) string { return "mksquashfs version 4.6.1 (2023/03/25)" }
+
+	// The mocked unshare writes nothing, so the pseudo file stays empty: an
+	// image without a policy is unlabelled.
+	labelled, err := InstallLiveLabelled(image, filepath.Join(t.TempDir(), "out.sfs"), "")
+	if err != nil || labelled {
+		t.Fatalf("labelled=%v err=%v", labelled, err)
+	}
+	if !m.anyCallContains("selinux-pseudo") || !m.anyCallContains("-pf") {
+		t.Errorf("expected the labelling step, calls: %v", m.callStrings())
+	}
+}

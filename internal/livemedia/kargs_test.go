@@ -58,3 +58,15 @@ func TestSelinuxKargs(t *testing.T) {
 		t.Errorf("EnforcingKargs mangled the line: %q", got)
 	}
 }
+
+func TestSelinuxKargsSelection(t *testing.T) {
+	k := LiveKargs("e", "L", "e.sfs", "")
+	if got := SelinuxKargs(k, true, false); strings.Contains(got, "enforcing=0") {
+		t.Errorf("labelled root must drop enforcing=0: %s", got)
+	}
+	for _, c := range [][2]bool{{false, false}, {true, true}} {
+		if got := SelinuxKargs(k, c[0], c[1]); got != k {
+			t.Errorf("labelled=%v permissive=%v must keep enforcing=0: %s", c[0], c[1], got)
+		}
+	}
+}

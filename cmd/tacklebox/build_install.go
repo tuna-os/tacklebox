@@ -10,6 +10,7 @@ import (
 	"github.com/tuna-os/tacklebox/internal/blockdev"
 	"github.com/tuna-os/tacklebox/internal/install"
 	"github.com/tuna-os/tacklebox/internal/kernelcmdline"
+	"github.com/tuna-os/tacklebox/internal/livemedia"
 	"github.com/tuna-os/tacklebox/internal/recipe"
 	"github.com/tuna-os/tacklebox/internal/runner"
 	"github.com/tuna-os/tacklebox/internal/target"
@@ -271,8 +272,11 @@ func installEnvLive(env recipe.BootableEnvironment, r recipe.MediaRecipe, tgt ta
 	}
 
 	sfs := filepath.Join(storeMount, env.ID+".rootfs.sfs")
+	var liveLabelled bool
 	if err := track("install:"+env.ID, func() error {
-		return install.InstallLive(env.Image, sfs, r.SharedStore.Compression)
+		var err error
+		liveLabelled, err = install.InstallLiveLabelled(env.Image, sfs, r.SharedStore.Compression)
+		return err
 	}); err != nil {
 		return fmt.Errorf("squashfs %s: %w", env.ID, err)
 	}
@@ -295,7 +299,7 @@ func installEnvLive(env recipe.BootableEnvironment, r recipe.MediaRecipe, tgt ta
 		return fmt.Errorf("extract boot files for %s: %w", env.ID, err)
 	}
 
-	options := envBootOptions(kernelcmdline.Live(env.ID, label), boot, r)
+	options := envBootOptions(livemedia.SelinuxKargs(kernelcmdline.Live(env.ID, label), liveLabelled, false), boot, r)
 	isDefault := env.ID == r.DefaultBoot
 	if err := install.WriteBLSEntry(espMount, env.ID, envTitle(env, "live"), tgt.KernelPath(env.ID), tgt.InitrdPath(env.ID), envDevicetree(boot, tgt.DevicetreePath(env.ID)), options, isDefault); err != nil {
 		return err

@@ -12,8 +12,11 @@ const ReleaseNotes = `Tacklebox live media: security limitations
 The native and browser builders label the live root of an image that ships an
 SELinux policy, and DDI builds omit enforcing=0 when the supplied EROFS root
 carries SELinux labels; their live sessions follow the mode in
-/etc/selinux/config. Squashfs live entries and unlabelled DDI roots include
-enforcing=0, where policy denials are not enforced. Images without SELinux do
+/etc/selinux/config. Per-environment squashfs live entries of an image that
+ships a policy are labelled at build time (squashfs-tools 4.6 or later) and
+boot enforcing. Combined, delta and offline-store squashfs entries, squashfs
+entries built without labels, and unlabelled DDI roots include enforcing=0,
+where policy denials are not enforced. Images without SELinux do
 not gain SELinux protection.
 
 The live installer can run with elevated privileges, passwordless autologin,
