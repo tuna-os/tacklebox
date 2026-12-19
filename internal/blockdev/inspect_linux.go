@@ -1,6 +1,6 @@
 //go:build linux
 
-package medium
+package blockdev
 
 import (
 	"bufio"
@@ -11,8 +11,8 @@ import (
 	"syscall"
 )
 
-// sysDisk returns the whole-disk kernel name for the block device at path.
-func sysDisk(path string) (string, error) {
+// SysDisk returns the whole-disk kernel name for the block device at path.
+func SysDisk(path string) (string, error) {
 	st, err := os.Stat(path)
 	if err != nil {
 		return "", err
@@ -32,8 +32,10 @@ func sysDisk(path string) (string, error) {
 	return filepath.Base(dir), nil
 }
 
-func inspectDevice(path string) (DeviceInfo, error) {
-	disk, err := sysDisk(path)
+// Inspect reports whether the block device at path is removable and where it
+// or any partition of it is mounted.
+func Inspect(path string) (DeviceInfo, error) {
+	disk, err := SysDisk(path)
 	if err != nil {
 		return DeviceInfo{}, err
 	}
@@ -63,7 +65,7 @@ func inspectDevice(path string) (DeviceInfo, error) {
 		if sep < 0 || sep+2 >= len(fields) || len(fields) < 5 || !strings.HasPrefix(fields[sep+2], "/dev/") {
 			continue
 		}
-		if d, err := sysDisk(fields[sep+2]); err == nil && d == disk {
+		if d, err := SysDisk(fields[sep+2]); err == nil && d == disk {
 			info.Mounted = append(info.Mounted, fields[4])
 		}
 	}

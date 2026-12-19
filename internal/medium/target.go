@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/tuna-os/tacklebox/internal/blockdev"
 )
 
 // Sink receives the raw image bytes: random-access writes, an explicit
@@ -38,11 +40,7 @@ type TargetPolicy struct {
 }
 
 // DeviceInfo is what the safety checks need to know about a block device.
-type DeviceInfo struct {
-	Removable bool
-	// Mounted lists mount points of the device or any partition of it.
-	Mounted []string
-}
+type DeviceInfo = blockdev.DeviceInfo
 
 type Target struct {
 	F      *os.File
@@ -120,7 +118,7 @@ func OpenTarget(path string, p TargetPolicy, resume bool) (*Target, error) {
 		}
 		inspect := p.Inspect
 		if inspect == nil {
-			inspect = inspectDevice
+			inspect = blockdev.Inspect
 		}
 		info, err := inspect(path)
 		if err != nil {

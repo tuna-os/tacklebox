@@ -9,6 +9,13 @@ import (
 	"github.com/tuna-os/tacklebox/internal/runner"
 )
 
+// DeviceInfo is what the safety checks need to know about a block device.
+type DeviceInfo struct {
+	Removable bool
+	// Mounted lists mount points of the device or any partition of it.
+	Mounted []string
+}
+
 type Partition struct {
 	Number int
 	Label  string
@@ -16,6 +23,11 @@ type Partition struct {
 	Type   string
 	FS     string
 }
+
+// sysDisk resolves a /dev node to its whole-disk name (e.g. /dev/sdb1 ->
+// sdb). A package var so tests can simulate a host where the whole-disk node
+// exists but a mounted partition's node does not.
+var sysDisk = SysDisk
 
 // UsbSafe controls whether mkfs adds extra integrity features. Tacklebox's
 // audience builds USB media for the most part, so this defaults to true; the
@@ -66,8 +78,8 @@ func sgdiskTolerant(args ...string) error {
 	return fmt.Errorf("sgdisk %s failed: %w\noutput: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 }
 
-// UnmountDevice lazily unmounts every filesystem whose source device starts
-// with device (e.g. /dev/sdb covers /dev/sdb1, /dev/sdb2). This clears
+// UnmountDevice lazily unmounts every filesystem on device or one of its
+// partitions (e.g. /dev/sdb covers /dev/sdb1, /dev/sdb2, but not /dev/sdbb1). This clears
 // automounts set by the desktop session before we format the disk.
 //
 // Only acts on /dev/* paths — silently skips loop images so the caller
@@ -90,12 +102,12 @@ func UnmountDevice(device string) error {
 		return nil
 	}
 
+	disk, derr := sysDisk(device)
+	diskOK := derr == nil
 	var targets []string
 	for _, m := range mounts {
 		// Match the device itself and any partition under it.
-		// /dev/sdb → matches /dev/sdb, /dev/sdb1, /dev/sdb2 …
-		// /dev/nvme0n1 → matches /dev/nvme0n1, /dev/nvme0n1p1 …
-		if m.source == device || strings.HasPrefix(m.source, device) {
+		if sameDisk(device, disk, diskOK, m.source) {
 			targets = append(targets, m.target)
 		}
 	}
@@ -117,6 +129,54 @@ func UnmountDevice(device string) error {
 	// Give udev a moment to settle after the unmounts.
 	runner.Run("udevadm", "settle", "--timeout=5")
 	return nil
+}
+
+// sameDisk reports whether source is device itself or one of its partitions.
+// With a resolved whole-disk name it compares kernel identity (via sysfs), so
+// /dev/loop1 never matches /dev/loop10. Without one (device not resolvable)
+// it falls back to an exact partition-name match.
+func sameDisk(device, disk string, diskOK bool, source string) bool {
+	if source == device {
+		return true
+	}
+	if !strings.HasPrefix(source, "/dev/") {
+		return false
+	}
+	if diskOK {
+		if d, err := sysDisk(source); err == nil {
+			return d == disk
+		}
+		// The partition node may be absent (a mount-table entry for a
+		// device that is gone); fall back to the kernel naming rule.
+		return isPartitionName(device, source)
+	}
+	return isPartitionName(device, source)
+}
+
+// isPartitionName reports whether source is a partition node of device by
+// kernel naming: device+digits (sda1), or device+"p"+digits when the device
+// name ends in a digit (nvme0n1p1, loop0p1).
+func isPartitionName(device, source string) bool {
+	rest, ok := strings.CutPrefix(source, device)
+	if !ok || rest == "" {
+		return false
+	}
+	if last := device[len(device)-1]; last >= '0' && last <= '9' {
+		var found bool
+		rest, found = strings.CutPrefix(rest, "p")
+		if !found {
+			return false
+		}
+	}
+	if rest == "" {
+		return false
+	}
+	for _, c := range rest {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // mount represents a single line from /proc/mounts.

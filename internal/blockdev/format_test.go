@@ -2,7 +2,6 @@ package blockdev
 
 import (
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -76,9 +75,14 @@ func TestUnmountDeviceFiltersCorrectly(t *testing.T) {
 		{"/dev/sdb", "/dev/sdc1", false},
 		{"/dev/nvme0n1", "/dev/nvme0n1p1", true},
 		{"/dev/nvme0n1", "/dev/nvme0n2p1", false},
+		{"/dev/nvme0n1", "/dev/nvme0n10p1", false},
+		{"/dev/loop1", "/dev/loop10", false},
+		{"/dev/loop1", "/dev/loop19p1", false},
+		{"/dev/loop1", "/dev/loop1p1", true},
+		{"/dev/sda", "/dev/sdaa1", false},
 	}
 	for _, tc := range cases {
-		got := tc.source == tc.device || strings.HasPrefix(tc.source, tc.device)
+		got := sameDisk(tc.device, "", false, tc.source)
 		if got != tc.want {
 			t.Errorf("device=%q source=%q: match=%v, want %v", tc.device, tc.source, got, tc.want)
 		}

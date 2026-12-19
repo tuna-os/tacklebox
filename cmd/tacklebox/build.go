@@ -129,6 +129,10 @@ func runBuild(cmd *cobra.Command, args []string) error {
 		isBlockDevice = true
 		fmt.Printf(">>> Target is a block device: %s\n", deviceArg)
 		assumeYes, _ := cmd.Flags().GetBool("yes")
+		allowFixed, _ := cmd.Flags().GetBool("allow-fixed-disk")
+		if err := checkBlockTarget(deviceArg, allowFixed); err != nil {
+			return err
+		}
 		if err := confirmDestructive(deviceArg, assumeYes); err != nil {
 			return err
 		}
@@ -290,6 +294,41 @@ func printTimings(t map[string]time.Duration, total time.Duration) {
 	fmt.Printf("    %-24s %8s\n", "TOTAL", total.Round(time.Millisecond))
 }
 
+// automountRoots are where a desktop session mounts removable media. Mounts
+// there are cleared by blockdev.UnmountDevice; any other mount means the disk
+// is in use.
+var automountRoots = []string{"/run/media/", "/media/"}
+
+// inspectBlockDevice is replaced in tests.
+var inspectBlockDevice = blockdev.Inspect
+
+// checkBlockTarget applies the same device policy as write-medium: refuse a
+// disk that is not removable unless allowFixed, and refuse one with a
+// partition mounted outside the desktop automount roots. It runs before the
+// prompt, so --yes does not skip it.
+func checkBlockTarget(device string, allowFixed bool) error {
+	info, err := inspectBlockDevice(device)
+	if err != nil {
+		return fmt.Errorf("refusing to write %s: cannot inspect it: %w", device, err)
+	}
+	for _, m := range info.Mounted {
+		auto := false
+		for _, root := range automountRoots {
+			if strings.HasPrefix(m, root) {
+				auto = true
+				break
+			}
+		}
+		if !auto {
+			return fmt.Errorf("refusing to write %s: it is in use, mounted at %s", device, m)
+		}
+	}
+	if !info.Removable && !allowFixed {
+		return fmt.Errorf("refusing to write %s: not a removable device; pass --allow-fixed-disk as well if you are sure", device)
+	}
+	return nil
+}
+
 // confirmDestructive prints a summary of the target and requires the user to
 // type 'yes' before continuing — unless --yes is set or stdin isn't a tty
 // (CI / scripts). This prevents the classic `sudo tacklebox build x /dev/sda`
@@ -326,6 +365,7 @@ func init() {
 	buildCmd.Flags().String("x13s-live", "", "Experimental: build a Lenovo ThinkPad X13s live ISO (with --iso) from the liveboot manifest at this path. The recipe must have one live-only environment with a sha256-pinned image and no offline payloads or dedup. See docs/x13s-live-loader-prototype.md.")
 	buildCmd.Flags().Bool("xz", false, "Compress the final image with xz")
 	buildCmd.Flags().BoolP("verbose", "v", false, "Stream subprocess output and command traces")
+	buildCmd.Flags().Bool("allow-fixed-disk", false, "Allow a TARGET block device that is not removable (loop devices, internal disks)")
 	buildCmd.Flags().BoolP("yes", "y", false, "Skip destructive confirmation when TARGET is a /dev/* device")
 	buildCmd.Flags().Int("parallel-install", 1, "How many bootc installs to run concurrently. Experimental; >1 shares /var/lib/containers across envs and is fastest when total wall time matters more than risk.")
 	buildCmd.Flags().Bool("unsafe", false, "Disable USB-corruption-resistance defaults (ext4 csums, rootflags=commit=1,errors=remount-ro). Default is safe-on.")
