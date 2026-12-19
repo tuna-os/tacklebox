@@ -14,7 +14,9 @@
 #      pulled by itself in the pulled-images ledger
 #   3. mounts under a claimed directory, and loop devices backed by a file
 #      under one (plus any mounts of those loop devices' partitions)
-#   4. the contents of each claimed directory, except the build caches that
+#   4. cache files in the kept cache directories that this job neither used
+#      nor created (see CI_PRUNE_CACHES)
+#   5. the contents of each claimed directory, except the build caches that
 #      actions/cache saves in its post step
 #
 # Claimed directories: $TBX_CI_OUT (default /mnt/tbx) and each SCRATCH_DIR
@@ -25,10 +27,17 @@
 #   TBX_CI_OUT     the job's tacklebox output base (default /mnt/tbx)
 #   CI_KEEP        space-separated names under TBX_CI_OUT to keep
 #                  (default "initramfs-cache squashfs-cache": shared caches)
+#   CI_PRUNE_CACHES 0 disables step 4 (default 1). tacklebox touches a cache
+#                  file's mtime on every hit and writes new ones fresh, so a
+#                  regular file in a kept cache dir that is older than the
+#                  directory's ownership marker was restored but not used.
 #   CI_MOUNTS_FILE mount table to read (default /proc/self/mounts; test seam)
 #
 # Deliberately absent: `podman system prune`, `podman image prune -a`, anything
-# that selects by "looks unused". Caches shared across runs are never deleted.
+# that selects by "looks unused". Cache entries this job did not use are
+# dropped from the local copy that actions/cache saves, so the saved cache does
+# not grow without bound; the GitHub cache entry they were restored from is not
+# touched.
 
 set -uo pipefail
 
@@ -258,7 +267,27 @@ mounts_remain_under() {
 	return 1
 }
 
-# ── 4. scratch contents ────────────────────────────────────────────────────
+# ── 4. unused cache files ──────────────────────────────────────────────────
+# prune_caches DIR: delete regular files in DIR/<kept cache> older than DIR's
+# ownership marker (written before the cache restore). Only inside a claimed
+# directory; symlinks are neither followed nor removed.
+prune_caches() {
+	local dir=$1 k cdir f marker="$1/$CI_MARKER"
+	[ "${CI_PRUNE_CACHES:-1}" = 0 ] && return 0
+	[ -f "$marker" ] || return 0
+	mounts_remain_under "$dir" && return 0
+	for k in $KEEP; do
+		cdir="$dir/$k"
+		[ -d "$cdir" ] && [ ! -L "$cdir" ] || continue
+		while IFS= read -r -d '' f; do
+			[ "$f" -ot "$marker" ] || continue
+			ci_log "pruning unused cache file $f"
+			ci_sudo rm -f -- "$f" 2>/dev/null || ci_warn "ci-cleanup: could not prune $f"
+		done < <(find "$cdir" -type f -print0 2>/dev/null)
+	done
+}
+
+# ── 5. scratch contents ────────────────────────────────────────────────────
 clear_dir() {
 	local dir=$1 entry name keep k
 	if mounts_remain_under "$dir"; then
@@ -291,6 +320,7 @@ cleanup_podman
 
 for dir in "${claimed[@]}"; do
 	cleanup_mounts_and_loops "$dir"
+	prune_caches "$dir"
 	clear_dir "$dir"
 done
 

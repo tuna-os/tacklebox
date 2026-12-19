@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	tacklebox "github.com/tuna-os/tacklebox"
 	"github.com/tuna-os/tacklebox/internal/runner"
@@ -67,6 +68,7 @@ func PrepareInitramfs(image string, modules []string, skip bool) (string, error)
 	cachePath := filepath.Join(cacheDir, initramfsCacheKey(id, modules)+".img")
 	if _, err := os.Stat(cachePath); err == nil {
 		fmt.Printf(">>> [initramfs] cache hit for %s\n", image)
+		touchCacheHit(cachePath)
 		return cachePath, nil
 	}
 
@@ -296,4 +298,14 @@ func materializeDracutModules() (map[string]string, error) {
 		}
 	}
 	return dirs, nil
+}
+
+// touchCacheHit sets a cache file's mtime to now so ci-cleanup can tell
+// entries a build used from ones that were only restored. Best effort: a cache
+// hit must never fail the build.
+func touchCacheHit(path string) {
+	now := time.Now()
+	if err := os.Chtimes(path, now, now); err != nil {
+		fmt.Printf(">>> [cache] could not refresh mtime of %s: %v\n", path, err)
+	}
 }

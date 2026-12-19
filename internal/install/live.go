@@ -69,6 +69,7 @@ func InstallLive(image, dstSquashfs, compression string) error {
 		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName([]string{id}, level, block))
 		if _, err := os.Stat(cachePath); err == nil {
 			fmt.Printf(">>> [live] squashfs cache hit for %s\n", image)
+			touchCacheHit(cachePath)
 			return placeSquashfs(cachePath, dstSquashfs)
 		}
 	}
@@ -226,6 +227,7 @@ func InstallLiveCombined(envs []LiveEnv, dstSquashfs, compression string) error 
 		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName(ids, level, block))
 		if _, err := os.Stat(cachePath); err == nil {
 			fmt.Printf(">>> [live] combined squashfs cache hit (%d envs)\n", len(envs))
+			touchCacheHit(cachePath)
 			return placeSquashfs(cachePath, dstSquashfs)
 		}
 	}
@@ -337,6 +339,7 @@ func installDelta(baseImage string, env LiveEnv, dstSquashfs, compression string
 		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName(append(ids, "layout=delta"), level, block))
 		if _, err := os.Stat(cachePath); err == nil {
 			fmt.Printf(">>> [live] delta squashfs cache hit for %s\n", env.ID)
+			touchCacheHit(cachePath)
 			return placeSquashfs(cachePath, dstSquashfs)
 		}
 	}

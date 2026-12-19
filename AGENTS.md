@@ -104,7 +104,9 @@ recipes keep the runners and the Actions queue from filling up:
   owned by living under a claimed directory. It refuses (exit 1) a directory
   claimed by another owner. It never runs `podman system prune`, and it keeps
   `initramfs-cache/` and `squashfs-cache/` because `actions/cache` saves them
-  in its post step.
+  in its post step, but first prunes files in them older than the `.ci-owner`
+  marker (restored, not used or created by this job; tacklebox touches the
+  mtime on a cache hit). `CI_PRUNE_CACHES=0` disables the prune.
 - **`just ci-reap-stale`** — run daily by `ci-reaper.yml`: cancels runs queued
   or in progress longer than `STALE_QUEUED_HOURS` (6), deletes completed runs
   and expired artifacts older than `KEEP_RUN_DAYS` (14). It never touches the
@@ -161,7 +163,8 @@ context described above.
   only when the image genuinely already ships the modules.
 - **Don't delete the build caches to "clean up" CI.** `initramfs-cache/` and
   `squashfs-cache/` are keyed by image ID, so a stale restore is harmless
-  (changed images simply miss) and a warm cache saves ~2-3 min per env.
+  (changed images simply miss) and a warm cache saves ~2-3 min per env. The
+  only deletion is `ci-cleanup`'s prune of entries the job did not use.
 - **Don't relax the ISO size assertions** in `iso-smoke` — the dedup and
   delta bounds are deliberately loose so they catch "dedup silently did
   nothing" without being flaky about compression noise. A failure there means
