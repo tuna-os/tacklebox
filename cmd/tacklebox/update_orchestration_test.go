@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/spf13/cobra"
+	"github.com/tuna-os/tacklebox/internal/blockdev"
 	"github.com/tuna-os/tacklebox/internal/install"
 	"github.com/tuna-os/tacklebox/internal/recipe"
 	"github.com/tuna-os/tacklebox/internal/runner"
@@ -630,5 +633,219 @@ func TestRunUpdateRejectsMissingTarget(t *testing.T) {
 	err := rootCmd.Execute()
 	if err == nil {
 		t.Fatal("expected an error for a nonexistent target file")
+	}
+}
+
+func TestCheckBlockTarget(t *testing.T) {
+	orig := inspectBlockDevice
+	t.Cleanup(func() { inspectBlockDevice = orig })
+	cases := []struct {
+		name       string
+		info       blockdev.DeviceInfo
+		err        error
+		allowFixed bool
+		want       string
+	}{
+		{"removable ok", blockdev.DeviceInfo{Removable: true}, nil, false, ""},
+		{"fixed refused", blockdev.DeviceInfo{}, nil, false, "not a removable"},
+		{"fixed allowed", blockdev.DeviceInfo{}, nil, true, ""},
+		{"root mounted", blockdev.DeviceInfo{Removable: true, Mounted: []string{"/", "/boot/efi"}}, nil, true, "in use"},
+		{"automount ok", blockdev.DeviceInfo{Removable: true, Mounted: []string{"/run/media/u/USB", "/media/u/X"}}, nil, false, ""},
+		{"lookalike root", blockdev.DeviceInfo{Removable: true, Mounted: []string{"/run/mediax"}}, nil, false, "in use"},
+		{"inspect error", blockdev.DeviceInfo{}, errors.New("boom"), true, "cannot inspect"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			inspectBlockDevice = func(string) (blockdev.DeviceInfo, error) { return tc.info, tc.err }
+			err := checkBlockTarget("/dev/sdb", tc.allowFixed)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func withNonTTYStdin(t *testing.T) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	_ = w.Close()
+	orig := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() {
+		os.Stdin = orig
+		_ = r.Close()
+	})
+}
+
+func TestBuildAndUpdateBlockDeviceCheck(t *testing.T) {
+	origInspect := inspectBlockDevice
+	t.Cleanup(func() { inspectBlockDevice = origInspect })
+
+	recipePath := writeTestRecipe(t, recipe.MediaRecipe{
+		MediaName:            "test-media",
+		Size:                 "10G",
+		DefaultBoot:          "aurora",
+		BootableEnvironments: []recipe.BootableEnvironment{baseTestEnv("aurora")},
+	})
+
+	commands := []struct {
+		name string
+		cmd  *cobra.Command
+	}{
+		{name: "build", cmd: buildCmd},
+		{name: "update", cmd: updateCmd},
+	}
+
+	execSubcmd := func(t *testing.T, sub string, cmd *cobra.Command, extraArgs ...string) error {
+		t.Helper()
+		resetFlags := func() {
+			for _, f := range []string{"yes", "allow-fixed-disk"} {
+				if err := cmd.Flags().Set(f, "false"); err != nil {
+					t.Fatalf("reset flag %s on %s: %v", f, sub, err)
+				}
+			}
+		}
+		resetFlags()
+		t.Cleanup(func() {
+			rootCmd.SetArgs(nil)
+			resetFlags()
+		})
+		args := append([]string{sub, recipePath, "/dev/sdb", "--output-base", t.TempDir()}, extraArgs...)
+		rootCmd.SetArgs(args)
+		return rootCmd.Execute()
+	}
+
+	for _, c := range commands {
+		t.Run(c.name, func(t *testing.T) {
+			if f := c.cmd.Flags().Lookup("allow-fixed-disk"); f == nil {
+				t.Fatalf("--allow-fixed-disk flag is not registered on %s", c.name)
+			}
+
+			t.Run("refuses non-removable even with --yes", func(t *testing.T) {
+				m := newMockRunner(t)
+				inspected := false
+				inspectBlockDevice = func(dev string) (blockdev.DeviceInfo, error) {
+					inspected = true
+					if dev != "/dev/sdb" {
+						t.Errorf("inspected %q, want /dev/sdb", dev)
+					}
+					return blockdev.DeviceInfo{Removable: false}, nil
+				}
+				err := execSubcmd(t, c.name, c.cmd, "--yes")
+				if err == nil || !strings.Contains(err.Error(), "not a removable") {
+					t.Fatalf("got %v, want error containing %q", err, "not a removable")
+				}
+				if !inspected {
+					t.Fatal("expected inspectBlockDevice to be called")
+				}
+				if len(m.calls) != 0 {
+					t.Fatalf("expected no runner calls on refusal, got %v", m.callStrings())
+				}
+			})
+
+			t.Run("refuses non-automounted mount even with --yes", func(t *testing.T) {
+				m := newMockRunner(t)
+				inspected := false
+				inspectBlockDevice = func(dev string) (blockdev.DeviceInfo, error) {
+					inspected = true
+					if dev != "/dev/sdb" {
+						t.Errorf("inspected %q, want /dev/sdb", dev)
+					}
+					return blockdev.DeviceInfo{Removable: true, Mounted: []string{"/"}}, nil
+				}
+				err := execSubcmd(t, c.name, c.cmd, "--yes")
+				if err == nil || !strings.Contains(err.Error(), "in use") {
+					t.Fatalf("got %v, want error containing %q", err, "in use")
+				}
+				if !inspected {
+					t.Fatal("expected inspectBlockDevice to be called")
+				}
+				if len(m.calls) != 0 {
+					t.Fatalf("expected no runner calls on refusal, got %v", m.callStrings())
+				}
+			})
+
+			t.Run("refuses before confirmDestructive without --yes", func(t *testing.T) {
+				for _, tc := range []struct {
+					name string
+					info blockdev.DeviceInfo
+					want string
+				}{
+					{"non-removable", blockdev.DeviceInfo{Removable: false}, "not a removable"},
+					{"mounted at root", blockdev.DeviceInfo{Removable: true, Mounted: []string{"/"}}, "in use"},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						withNonTTYStdin(t)
+						m := newMockRunner(t)
+						inspectBlockDevice = func(string) (blockdev.DeviceInfo, error) { return tc.info, nil }
+						err := execSubcmd(t, c.name, c.cmd)
+						if err == nil || !strings.Contains(err.Error(), tc.want) {
+							t.Fatalf("got %v, want error containing %q", err, tc.want)
+						}
+						if strings.Contains(err.Error(), "stdin is not a terminal") {
+							t.Fatalf("confirmDestructive ran before checkBlockTarget: %v", err)
+						}
+						if len(m.calls) != 0 {
+							t.Fatalf("expected no runner calls (including lsblk) before refusal, got %v", m.callStrings())
+						}
+					})
+				}
+			})
+
+			t.Run("--allow-fixed-disk allows non-removable past checkBlockTarget", func(t *testing.T) {
+				for _, tc := range []struct {
+					name    string
+					mounted []string
+				}{
+					{"unmounted", nil},
+					{"automounted", []string{"/run/media/u/USB"}},
+				} {
+					t.Run(tc.name+"/reaches confirmDestructive without --yes", func(t *testing.T) {
+						withNonTTYStdin(t)
+						newMockRunner(t)
+						inspectBlockDevice = func(string) (blockdev.DeviceInfo, error) {
+							return blockdev.DeviceInfo{Removable: false, Mounted: tc.mounted}, nil
+						}
+						err := execSubcmd(t, c.name, c.cmd, "--allow-fixed-disk")
+						if err == nil || !strings.Contains(err.Error(), "stdin is not a terminal") {
+							t.Fatalf("got %v, want confirmDestructive refusal (stdin is not a terminal)", err)
+						}
+					})
+
+					t.Run(tc.name+"/proceeds past confirmDestructive with --yes", func(t *testing.T) {
+						m := newMockRunner(t)
+						inspectBlockDevice = func(string) (blockdev.DeviceInfo, error) {
+							return blockdev.DeviceInfo{Removable: false, Mounted: tc.mounted}, nil
+						}
+						if c.name == "build" {
+							m.outputErr["sgdisk --zap-all /dev/sdb"] = errors.New("stop-after-check")
+							err := execSubcmd(t, c.name, c.cmd, "--allow-fixed-disk", "--yes")
+							if err == nil || !strings.Contains(err.Error(), "stop-after-check") {
+								t.Fatalf("got %v, want build to reach sgdisk after passing device check", err)
+							}
+							if !m.anyCallContains("sgdisk --zap-all /dev/sdb") {
+								t.Fatalf("expected sgdisk --zap-all /dev/sdb, calls: %v", m.callStrings())
+							}
+						} else {
+							if err := execSubcmd(t, c.name, c.cmd, "--allow-fixed-disk", "--yes"); err != nil {
+								t.Fatalf("unexpected error: %v\ncalls: %v", err, m.callStrings())
+							}
+							if !m.anyCallContains("sudo mount -o nosuid,nodev /dev/sdb1") {
+								t.Fatalf("expected ESP mount on /dev/sdb1, calls: %v", m.callStrings())
+							}
+						}
+					})
+				}
+			})
+		})
 	}
 }
