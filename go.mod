@@ -1,6 +1,6 @@
 module github.com/tuna-os/tacklebox
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.6.0
