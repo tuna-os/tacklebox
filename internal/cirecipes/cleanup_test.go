@@ -522,3 +522,50 @@ func TestJustSizeAssertions(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanupPrunesUnusedCacheFilesOnly(t *testing.T) {
+	e := newEnv(t)
+	e.claim(e.out)
+	old := time.Now().Add(-time.Hour)
+	stale := e.out + "/squashfs-cache/stale.squashfs"
+	fresh := e.out + "/squashfs-cache/fresh.squashfs"
+	other := e.out + "/initramfs-cache/stale.img"
+	e.write(stale, "s", 0o644)
+	e.write(fresh, "f", 0o644)
+	e.write(other, "i", 0o644)
+	for _, p := range []string{stale, other} {
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Marker is older than the fresh file (touched/created by this job).
+	if err := os.Chtimes(e.out+"/.ci-owner", old.Add(time.Minute), old.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if out, rc := e.run("ci-cleanup.sh"); rc != 0 {
+		t.Fatalf("rc=%d: %s", rc, out)
+	}
+	if e.exists(stale) || e.exists(other) {
+		t.Fatal("unused cache files were not pruned")
+	}
+	if !e.exists(fresh) {
+		t.Fatal("cache file used by this job was pruned")
+	}
+}
+
+func TestCleanupPruneCanBeDisabled(t *testing.T) {
+	e := newEnv(t)
+	e.claim(e.out)
+	old := time.Now().Add(-time.Hour)
+	stale := e.out + "/squashfs-cache/stale.squashfs"
+	e.write(stale, "s", 0o644)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if out, rc := e.runEnv(map[string]string{"CI_PRUNE_CACHES": "0"}, "ci-cleanup.sh"); rc != 0 {
+		t.Fatalf("rc=%d: %s", rc, out)
+	}
+	if !e.exists(stale) {
+		t.Fatal("CI_PRUNE_CACHES=0 still pruned")
+	}
+}
