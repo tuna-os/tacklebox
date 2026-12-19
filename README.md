@@ -134,12 +134,8 @@ It also does not change catalogs that independent frontends maintain.
 *   [GitHub ISO setup](docs/github-iso-setup.md) — ISO builds in CI, with the necessary host packages
 *   [Runbooks](runbooks/) — build/ISO generation and boot/update problem diagnosis
 
-The Bazzite AIO, GNOME, KDE, PoC, and `pure-iso` workflows push each ISO and its
-SHA-256 checksum file to GHCR (`ghcr.io/tuna-os/tacklebox-iso`) as an OCI
-artifact using `oras`. Each manual publish run on `main` (`skip_upload: false`)
-tags both a dated immutable tag (`<name>-<YYYYMMDD>-<sha7>`) and the rolling
-`<name>-latest` tag in a single `oras push`, then verifies the pushed manifest
-digest resolves on GHCR. Pull an ISO with `oras pull ghcr.io/tuna-os/tacklebox-iso:<name>-latest`.
+The Bazzite AIO, GNOME, KDE, PoC, and `pure-iso` workflows build and verify ISOs
+but do not publish them; ISO publishing to R2 was retired.
 
 ## 🛠 Usage
 

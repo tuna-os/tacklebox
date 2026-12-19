@@ -409,11 +409,9 @@ the serial log (e.g. `tacklebox.env=alpha`, `Tacklebox: rebased OK`), and
 
 `.github/workflows/poc-artifacts.yml` (manual `workflow_dispatch` +
 weekly cron) builds the PoC ISOs — the fixture pair in both layouts, or a
-caller-supplied registry recipe — verifies them, and pushes them to GHCR
-as OCI artifacts (`ghcr.io/<owner>/tacklebox-iso`) with `oras`, using
-`GITHUB_TOKEN` (`packages: write`) under `<name>-<date>-<sha>` and a
-rolling `<name>-latest` tag. Push needs a manual run on `main` with
-`skip_upload` off; build + verify always run.
+caller-supplied registry recipe — and verifies them. ISOs are not
+published anywhere from these workflows (R2 publishing was removed and a GHCR
+push would need `packages: write`); the build + verify run is the artifact.
 
 ## Key invariants
 

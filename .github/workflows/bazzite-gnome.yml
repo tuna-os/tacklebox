@@ -1,15 +1,11 @@
-# Builds the Bazzite GNOME multi-boot ISO (AMD/Intel, Nvidia, Deck) and publishes to GHCR via oras.
-# Pull with: oras pull ghcr.io/tuna-os/tacklebox-iso:bazzite-gnome-latest
+# Builds the Bazzite GNOME multi-boot ISO (AMD/Intel, Nvidia, Deck).
+# ISO publishing is retired: the ISO is built, verified and checksummed, but no
+# longer uploaded anywhere (R2 is being emptied; GHCR needs packages: write,
+# which these workflows deliberately do not hold).
 name: bazzite-gnome
 
 on:
   workflow_dispatch:
-    inputs:
-      skip_upload:
-        description: 'Build ISO but skip pushing to GHCR (dry run)'
-        required: false
-        default: true
-        type: boolean
   schedule:
     # Weekly, Wednesday 07:00 UTC (staggered 2h after KDE build)
     - cron: '0 7 * * 3'
@@ -25,9 +21,6 @@ jobs:
   build-bazzite-gnome:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    permissions:
-      contents: read
-      packages: write
     env:
       # The job's tacklebox output base; ci-cleanup removes only what is
       # claimed under it (and /mnt/iso-out) by this job.
@@ -91,21 +84,6 @@ jobs:
 
       - name: checksums
         run: just ci-isos-checksum /mnt/iso-out bazzite-gnome.iso
-
-      - name: install oras
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
-        run: ./scripts/ci-install-oras.sh
-
-      - name: push to GHCR
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/ci-push-iso-ghcr.sh /mnt/iso-out/bazzite-gnome.iso /mnt/iso-out/SHA256SUMS bazzite-gnome "Bazzite GNOME ISO"
-
-      - name: note skipped upload
-        if: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload != false }}
-        run: |
-          echo '## GHCR push skipped (dry run, PR, or a branch other than main)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: artifact summary
         if: always()

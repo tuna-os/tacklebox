@@ -285,49 +285,12 @@ jobs:
 
 ---
 
-## Publishing to GHCR (OCI artifact)
+## Publishing
 
-Artifacts from GitHub Actions expire after a short retention window. To publish
-an ISO with a stable OCI reference, push it to GitHub Container Registry (GHCR)
-as an OCI artifact with **oras** using the workflow's built-in `GITHUB_TOKEN`:
-
-```yaml
-      # Grant `packages: write` on the publishing job, and only publish from main:
-      - name: Install oras
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-        run: ./scripts/ci-install-oras.sh
-
-      - name: Push ISO to GHCR
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          STAMP="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
-          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
-          REPO="ghcr.io/${OWNER}/my-iso"
-          printf '%s\n' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          cd /mnt/tbx
-          oras push "${REPO}:my-iso-${STAMP},my-iso-latest" \
-            --artifact-type application/vnd.tunaos.iso.v1 \
-            --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            "${ISO_NAME}:application/x-iso9660-image" \
-            SHA256SUMS:text/plain
-```
-
-Consumers can pull the published ISO and checksum file with:
-
-```bash
-oras pull ghcr.io/<owner>/my-iso:my-iso-latest
-sha256sum -c SHA256SUMS
-```
-
-The `.github/workflows/poc-artifacts.yml` file in this repository is a complete
-example with fixed action versions. It builds and verifies both ISO layouts:
-per-env and dedup. It writes `SHA256SUMS` and pushes each ISO to
-`ghcr.io/<owner>/tacklebox-iso` under `<name>-<date>-<sha>` and `<name>-latest`.
-It pushes only on a manual run on `main` with `skip_upload` off — build +
-verify still run in all cases.
+The workflows in this repository build and verify ISOs but do not publish them
+(R2 publishing was removed; a GHCR push needs `packages: write`). To publish
+from your own workflow, grant that permission on your publishing job and push
+the ISO to GHCR with `oras push`, only from `main`.
 
 ---
 

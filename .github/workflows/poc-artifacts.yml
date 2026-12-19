@@ -1,13 +1,8 @@
 # Builds proof-of-concept multi-boot ISOs (per-env layout + cross-env-dedup
-# layout) and publishes them to GHCR as OCI artifacts via oras.
-#
-# Artifacts land under ghcr.io/<owner>/tacklebox-iso:
-#   <name>-<YYYYMMDD>-<sha7>   immutable, per-run
-#   <name>-latest              rolling latest
-# Pull with: oras pull ghcr.io/tuna-os/tacklebox-iso:<name>-latest
-#
-# Push needs a manual run on main with skip_upload off — the build + verify
-# still run in all cases.
+# layout) and verifies them.
+# ISO publishing is retired: the ISO is built, verified and checksummed, but no
+# longer uploaded anywhere (R2 is being emptied; GHCR needs packages: write,
+# which these workflows deliberately do not hold).
 name: poc-artifacts
 
 on:
@@ -21,11 +16,6 @@ on:
           initramfs).
         required: false
         default: ""
-      skip_upload:
-        description: 'Build ISOs but skip pushing to GHCR (dry run)'
-        required: false
-        default: true
-        type: boolean
   schedule:
     # Weekly, Monday 05:00 UTC — keeps the PoC artifacts fresh against
     # upstream image updates without burning runners daily.
@@ -42,9 +32,6 @@ jobs:
   build-poc:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    permissions:
-      contents: read
-      packages: write
     env:
       # tuna-os/tacklebox#258: the live-customize `podman commit` hit its
       # 600s default cap on two consecutive weekly runs as the customized
@@ -131,27 +118,6 @@ jobs:
 
       - name: checksums
         run: just ci-isos-checksum /mnt/tbx
-
-      - name: install oras
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
-        run: ./scripts/ci-install-oras.sh
-
-      - name: push to GHCR
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          for iso in /mnt/tbx/*.iso; do
-            base=$(basename "$iso" .iso)
-            grep -E "  (\./)?${base}\.iso\$" /mnt/tbx/SHA256SUMS | sed 's|  \./|  |' > "/mnt/tbx/${base}.sha256"
-            test -s "/mnt/tbx/${base}.sha256"
-            ./scripts/ci-push-iso-ghcr.sh "$iso" "/mnt/tbx/${base}.sha256" "$base" "PoC ISO (${base})"
-          done
-
-      - name: note skipped upload
-        if: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload != false }}
-        run: |
-          echo '## GHCR push skipped (dry run, PR, or a branch other than main)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: artifact summary
         if: always()

@@ -1,20 +1,11 @@
-# Builds the Bazzite All-In-One multi-boot ISO and publishes it to GHCR as an
-# OCI artifact via oras.
-#
-# Artifacts land under ghcr.io/<owner>/tacklebox-iso:
-#   bazzite-aio-<YYYYMMDD>-<sha7>   immutable, per-run
-#   bazzite-aio-latest              rolling latest
-# Pull with: oras pull ghcr.io/tuna-os/tacklebox-iso:bazzite-aio-latest
+# Builds the Bazzite All-In-One multi-boot ISO.
+# ISO publishing is retired: the ISO is built, verified and checksummed, but no
+# longer uploaded anywhere (R2 is being emptied; GHCR needs packages: write,
+# which these workflows deliberately do not hold).
 name: bazzite-aio
 
 on:
   workflow_dispatch:
-    inputs:
-      skip_upload:
-        description: 'Build ISO but skip pushing to GHCR (dry run)'
-        required: false
-        default: true
-        type: boolean
   schedule:
     # Weekly, Tuesday 05:00 UTC (staggered from the Monday weekly PoC build)
     - cron: '0 5 * * 2'
@@ -30,9 +21,6 @@ jobs:
   build-bazzite-aio:
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    permissions:
-      contents: read
-      packages: write
     env:
       # The job's tacklebox output base; ci-cleanup removes only what is
       # claimed under it (and /mnt/iso-out) by this job.
@@ -96,21 +84,6 @@ jobs:
 
       - name: checksums
         run: just ci-isos-checksum /mnt/iso-out bazzite-aio.iso
-
-      - name: install oras
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
-        run: ./scripts/ci-install-oras.sh
-
-      - name: push to GHCR
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.skip_upload == false }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/ci-push-iso-ghcr.sh /mnt/iso-out/bazzite-aio.iso /mnt/iso-out/SHA256SUMS bazzite-aio "Bazzite AIO ISO"
-
-      - name: note skipped upload
-        if: ${{ github.ref != 'refs/heads/main' || github.event_name != 'workflow_dispatch' || inputs.skip_upload != false }}
-        run: |
-          echo '## GHCR push skipped (dry run, PR, or a branch other than main)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: artifact summary
         if: always()
