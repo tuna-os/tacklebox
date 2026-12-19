@@ -20,12 +20,16 @@ var selinuxPseudoCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		exclude, _ := cmd.Flags().GetStringArray("exclude")
 		prefix, _ := cmd.Flags().GetString("prefix")
+		policyRoot, _ := cmd.Flags().GetString("policy-root")
+		if policyRoot == "" {
+			policyRoot = args[0]
+		}
 		f, err := os.OpenFile(args[1], os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = f.Close() }()
-		_, err = install.WriteSelinuxPseudoFilePrefixed(args[0], prefix, exclude, f)
+		_, err = install.WriteSelinuxPseudoFileWithPolicy(args[0], policyRoot, prefix, exclude, f)
 		return err
 	},
 }
@@ -33,5 +37,6 @@ var selinuxPseudoCmd = &cobra.Command{
 func init() {
 	selinuxPseudoCmd.Flags().StringArray("exclude", nil, "root-relative path to skip (repeatable)")
 	selinuxPseudoCmd.Flags().String("prefix", "", "directory the root sits at inside the squashfs (combined layout)")
+	selinuxPseudoCmd.Flags().String("policy-root", "", "read the SELinux policy from this tree instead of ROOT_DIR (delta layout)")
 	rootCmd.AddCommand(selinuxPseudoCmd)
 }

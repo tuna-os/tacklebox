@@ -32,10 +32,19 @@ func WriteSelinuxPseudoFile(root string, exclude []string, out io.Writer) (bool,
 // labels are looked up by the in-image path, since the env dir becomes / at
 // boot.
 func WriteSelinuxPseudoFilePrefixed(root, prefix string, exclude []string, out io.Writer) (bool, error) {
+	return WriteSelinuxPseudoFileWithPolicy(root, root, prefix, exclude, out)
+}
+
+// WriteSelinuxPseudoFileWithPolicy walks root like
+// WriteSelinuxPseudoFilePrefixed but reads the SELinux policy (config,
+// file_contexts and subs) from policyRoot. The delta layout needs this: its
+// tree-diff stage holds only the changed files, so the policy comes from the
+// env's own image mount. The walked root itself is labelled as "/".
+func WriteSelinuxPseudoFileWithPolicy(root, policyRoot, prefix string, exclude []string, out io.Writer) (bool, error) {
 	prefix = strings.Trim(prefix, "/")
 	// Every read of the image's policy goes through os.Root so an absolute or
 	// ".." symlink inside the image cannot reach the build host's files.
-	rt, err := os.OpenRoot(root)
+	rt, err := os.OpenRoot(policyRoot)
 	if err != nil {
 		return false, err
 	}

@@ -534,10 +534,16 @@ func installEnvsLiveDelta(r recipe.MediaRecipe, tgt target.Target, storeMount, e
 			baseEnv = le
 		}
 	}
+	var deltaLabelled bool
 	if err := track("install:delta", func() error {
-		return install.InstallLiveDelta(baseEnv, envs, storeMount, kernelcmdline.BaseSquashName, r.SharedStore.Compression)
+		var err error
+		deltaLabelled, err = install.InstallLiveDeltaLabelled(baseEnv, envs, storeMount, kernelcmdline.BaseSquashName, r.SharedStore.Compression)
+		return err
 	}); err != nil {
 		return fmt.Errorf("delta squashfs store: %w", err)
+	}
+	if deltaLabelled {
+		fmt.Println(">>> [live] delta squashfs store carries SELinux labels; live entries boot enforcing")
 	}
 
 	for _, env := range localEnvs {
@@ -558,7 +564,7 @@ func installEnvsLiveDelta(r recipe.MediaRecipe, tgt target.Target, storeMount, e
 			return fmt.Errorf("extract boot files for %s: %w", env.ID, err)
 		}
 
-		options := envBootOptions(kernelcmdline.LiveDelta(env.ID, label, env.ID == baseID), boot, r)
+		options := envBootOptions(livemedia.SelinuxKargs(kernelcmdline.LiveDelta(env.ID, label, env.ID == baseID), deltaLabelled, false), boot, r)
 		isDefault := env.ID == r.DefaultBoot
 		if err := install.WriteBLSEntry(espMount, env.ID, envTitle(env, "live"), tgt.KernelPath(env.ID), tgt.InitrdPath(env.ID), envDevicetree(boot, tgt.DevicetreePath(env.ID)), options, isDefault); err != nil {
 			return err
