@@ -48,8 +48,39 @@ func SetVFSStorePath(p string) { vfsStorePath = p }
 // shared_store.compression value ("release"/"max" for distribution
 // quality; anything else means the fast default).
 func InstallLive(image, dstSquashfs, compression string) error {
+	_, err := installLive(image, dstSquashfs, compression, false)
+	return err
+}
+
+// InstallLiveLabelled is InstallLive for per-env live entries. When
+// mksquashfs is 4.6 or later and the image ships an SELinux policy, the
+// squashfs also carries security.selinux labels from the image's own
+// file_contexts (a pseudo file built inside the same unshare), and the
+// returned labelled is true. Labelling is best-effort: if the walk or
+// mksquashfs -pf fails, the build falls back to an unlabelled squash with a CI
+// warning and labelled is false. Boot arguments are unchanged either way. With
+// no policy or an older mksquashfs the output is that of InstallLive. The VFS-store variant is never labelled.
+func InstallLiveLabelled(image, dstSquashfs, compression string) (labelled bool, err error) {
 	if vfsStorePath != "" {
-		return InstallLiveWithStore(image, vfsStorePath, dstSquashfs, compression)
+		return false, InstallLive(image, dstSquashfs, compression)
+	}
+	return installLive(image, dstSquashfs, compression, true)
+}
+
+// mksquashfsVersion returns `mksquashfs -version` output; a variable so tests
+// can pin the version.
+var mksquashfsVersion = func(path string) string {
+	out, _ := exec.Command(path, "-version").CombinedOutput()
+	return string(out)
+}
+
+// selinuxSidecar names the marker stored beside a cached squashfs whose
+// labels were embedded.
+func selinuxSidecar(cachePath string) string { return cachePath + ".selinux" }
+
+func installLive(image, dstSquashfs, compression string, label bool) (bool, error) {
+	if vfsStorePath != "" {
+		return false, InstallLiveWithStore(image, vfsStorePath, dstSquashfs, compression)
 	}
 
 	mountSerialise.Lock()
@@ -57,20 +88,38 @@ func InstallLive(image, dstSquashfs, compression string) error {
 
 	mksquashfsPath, err := exec.LookPath("mksquashfs")
 	if err != nil {
-		return fmt.Errorf("mksquashfs not found in PATH: %w", err)
+		return false, fmt.Errorf("mksquashfs not found in PATH: %w", err)
 	}
-
+	tboxPath := ""
+	if label && squashfsXattrPseudo(mksquashfsVersion(mksquashfsPath)) {
+		if tboxPath, err = os.Executable(); err != nil {
+			tboxPath = ""
+		}
+	}
 	level, block := squashParams(compression)
 
 	// Cache lookup. A failed image-ID resolution disables caching for this
 	// env (we still build) rather than failing the build.
 	var cachePath string
 	if _, id, err := podmanForImage(image); err == nil {
-		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName([]string{id}, level, block))
+		parts := []string{id}
+		if tboxPath != "" {
+			parts = append(parts, "layout=selinux-pf")
+		}
+		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName(parts, level, block))
 		if _, err := os.Stat(cachePath); err == nil {
 			fmt.Printf(">>> [live] squashfs cache hit for %s\n", image)
 			touchCacheHit(cachePath)
-			return placeSquashfs(cachePath, dstSquashfs)
+			labelled := false
+			if tboxPath != "" {
+				if _, serr := os.Stat(selinuxSidecar(cachePath)); serr == nil {
+					labelled = true
+					// Keep the marker as fresh as the squashfs so pruning
+					// by age cannot separate them.
+					touchCacheHit(selinuxSidecar(cachePath))
+				}
+			}
+			return labelled, placeSquashfs(cachePath, dstSquashfs)
 		}
 	}
 
@@ -80,7 +129,7 @@ func InstallLive(image, dstSquashfs, compression string) error {
 	// unshare — tempSquashFile makes it world-writable for that reason.
 	tmpPath, err := tempSquashFile()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.RemoveAll(filepath.Dir(filepath.Dir(tmpPath)))
 
@@ -98,12 +147,76 @@ trap 'podman image unmount %s' EXIT
 		mksquashfsPath, shellEsc(tmpPath),
 		squashCompArgs(level), block)
 
-	fmt.Printf(">>> [live] squashing %s -> %s (podman unshare)\n", image, dstSquashfs)
-	if err := RunUnshare(script); err != nil {
-		return fmt.Errorf("squashfs %s: %w", image, err)
+	pfPath := ""
+	if tboxPath != "" {
+		// Label the mounted tree in the same session: the pseudo file stays
+		// empty (and mksquashfs runs without -pf) for an image with no policy.
+		pfPath = filepath.Join(filepath.Dir(tmpPath), "selinux.pf")
+		if err := os.WriteFile(pfPath, nil, 0600); err != nil {
+			return false, err
+		}
+		if err := os.Chmod(pfPath, 0666); err != nil {
+			return false, err
+		}
+		var excl strings.Builder
+		for _, x := range squashExcludes {
+			fmt.Fprintf(&excl, " --exclude %s", shellEsc(x))
+		}
+		// Best-effort: a failed walk or a rejected -pf leaves the build
+		// unlabelled (empty pseudo file) with a CI warning, never a failure.
+		script = fmt.Sprintf(`set -eu
+MOUNT=$(podman image mount %[1]s)
+trap 'podman image unmount %[1]s' EXIT
+PF=%[4]s
+%[3]s selinux-pseudo "$MOUNT" "$PF"%[5]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')"; : > "$PF"; }
+squash() {
+  %[6]s "$MOUNT" %[2]s "$@" \
+    -noappend %[7]s -b %[8]s \
+    -processors 4 \
+    -e proc -e sys -e dev -e run -e tmp \
+    -e var/lib/containers/storage
+}
+if [ -s "$PF" ]; then
+  N=$(wc -l < "$PF")
+  echo ">>> [live] selinux pseudo file: $N lines"
+  VER=$(%[6]s -version | head -n1)
+  echo "$VER"
+  if squash -pf "$PF" >"$PF.log" 2>&1; then
+    echo "::notice title=SELinux labels embedded::$N pseudo-file lines"
+  else
+    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')"
+    : > "$PF"
+    squash
+  fi
+else
+  squash
+fi`,
+			shellEsc(image), shellEsc(tmpPath),
+			shellEsc(tboxPath), shellEsc(pfPath), excl.String(),
+			mksquashfsPath,
+			squashCompArgs(level), block)
 	}
 
-	return stashSquashfs(tmpPath, cachePath, dstSquashfs)
+	fmt.Printf(">>> [live] squashing %s -> %s (podman unshare)\n", image, dstSquashfs)
+	if err := RunUnshare(script); err != nil {
+		return false, fmt.Errorf("squashfs %s: %w", image, err)
+	}
+
+	labelled := false
+	if pfPath != "" {
+		st, err := os.Stat(pfPath)
+		labelled = err == nil && st.Size() > 0
+	}
+	if err := stashSquashfs(tmpPath, cachePath, dstSquashfs); err != nil {
+		return labelled, err
+	}
+	// Marker after the move, so a failed move leaves no orphan sidecar.
+	if labelled && cachePath != "" {
+		if err := runner.Run("sudo", "touch", selinuxSidecar(cachePath)); err != nil {
+			return false, err
+		}
+	}
+	return labelled, nil
 }
 
 // InstallLiveWithStore is the composefs VFS-embed variant of InstallLive.

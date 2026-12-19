@@ -39,7 +39,10 @@ type syscallStat = syscall.Stat_t
 // independently); mksquashfs's duplicate detection collapses the
 // content again. xattrs are not copied — the rootless image mounts the
 // live pipeline reads from don't expose security.* xattrs anyway (the
-// same reason live boots run with enforcing=0).
+// same reason delta, combined and VFS-store live boots run with
+// enforcing=0). Per-env squashfs entries of a policy-bearing image are
+// labelled through a mksquashfs pseudo file (InstallLive), but still boot
+// with enforcing=0.
 //
 // exclude lists top-level-relative paths (e.g. "var/lib/containers/
 // storage") pruned from BOTH sides — mirrors the mksquashfs -e list so

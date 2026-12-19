@@ -271,10 +271,17 @@ func installEnvLive(env recipe.BootableEnvironment, r recipe.MediaRecipe, tgt ta
 	}
 
 	sfs := filepath.Join(storeMount, env.ID+".rootfs.sfs")
+	var liveLabelled bool
 	if err := track("install:"+env.ID, func() error {
-		return install.InstallLive(env.Image, sfs, r.SharedStore.Compression)
+		var err error
+		liveLabelled, err = install.InstallLiveLabelled(env.Image, sfs, r.SharedStore.Compression)
+		return err
 	}); err != nil {
 		return fmt.Errorf("squashfs %s: %w", env.ID, err)
+	}
+
+	if liveLabelled {
+		fmt.Printf(">>> [live] %s: squashfs carries SELinux labels (boot stays enforcing=0 until the enforcing slice of #281)\n", env.ID)
 	}
 
 	// Per-env kernel/initrd lives at /images/pxeboot/<env>/ inside the

@@ -199,10 +199,16 @@ func installEnvX13sLive(env recipe.BootableEnvironment, r recipe.MediaRecipe, is
 	}
 
 	sfs := filepath.Join(storeMount, env.ID+".rootfs.sfs")
+	var labelled bool
 	if err := track("install:"+env.ID, func() error {
-		return install.InstallLive(env.Image, sfs, r.SharedStore.Compression)
+		var err error
+		labelled, err = install.InstallLiveLabelled(env.Image, sfs, r.SharedStore.Compression)
+		return err
 	}); err != nil {
 		return nil, fmt.Errorf("squashfs %s: %w", env.ID, err)
+	}
+	if labelled {
+		fmt.Printf(">>> [live] %s: squashfs carries SELinux labels (boot stays enforcing=0 until the enforcing slice of #281)\n", env.ID)
 	}
 
 	bootDir := filepath.Join(espMount, "images", "pxeboot", env.ID)

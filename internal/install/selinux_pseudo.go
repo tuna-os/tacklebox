@@ -1,0 +1,170 @@
+package install
+
+import (
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/tuna-os/tacklebox/internal/selinux"
+)
+
+// WriteSelinuxPseudoFile walks the mounted rootfs at root and writes a
+// mksquashfs pseudo file (-pf) that adds a security.selinux xattr to every
+// entry, from the file_contexts the image itself ships. The labels live in
+// the squashfs image, so no privileged xattr write on disk is needed.
+//
+// exclude lists root-relative paths pruned from the walk (the mksquashfs -e
+// list). It returns false, and writes nothing to out, when the image has no
+// SELinux policy or SELinux is disabled.
+func WriteSelinuxPseudoFile(root string, exclude []string, out io.Writer) (bool, error) {
+	// Every read of the image's policy goes through os.Root so an absolute or
+	// ".." symlink inside the image cannot reach the build host's files.
+	rt, err := os.OpenRoot(root)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rt.Close() }()
+	cfg, err := rt.Open("etc/selinux/config")
+	if err != nil {
+		return false, nil
+	}
+	ptype := selinux.PolicyType(cfg)
+	_ = cfg.Close()
+	if ptype == "" {
+		return false, nil
+	}
+	dir := "etc/selinux/" + ptype + "/contexts/files/file_contexts"
+	if st, err := rt.Stat(dir); err != nil || !st.Mode().IsRegular() {
+		return false, nil
+	}
+	open := func(names ...string) ([]io.Reader, func(), error) {
+		var rs []io.Reader
+		var cs []io.Closer
+		closeAll := func() {
+			for _, c := range cs {
+				_ = c.Close()
+			}
+		}
+		for _, n := range names {
+			st, err := rt.Stat(n)
+			if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+				continue
+			}
+			f, err := rt.Open(n)
+			if err != nil {
+				closeAll()
+				return nil, func() {}, err
+			}
+			rs, cs = append(rs, f), append(cs, f)
+		}
+		return rs, closeAll, nil
+	}
+	ctxs, closeCtx, err := open(dir, dir+".homedirs", dir+".local")
+	if err != nil {
+		return false, err
+	}
+	defer closeCtx()
+	subs, closeSubs, err := open(dir+".subs_dist", dir+".subs")
+	if err != nil {
+		return false, err
+	}
+	defer closeSubs()
+	c, err := selinux.Parse(ctxs, subs)
+	if err != nil {
+		return false, err
+	}
+
+	skip := map[string]bool{}
+	for _, e := range exclude {
+		skip[strings.TrimPrefix(filepath.Clean(e), "/")] = true
+	}
+	// Buffer: a failed walk must not leave a partial pseudo file behind.
+	var buf strings.Builder
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if rel != "." && skip[rel] {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		letter, ok := fileContextsType(d.Type())
+		if !ok {
+			return nil
+		}
+		path := "/"
+		if rel != "." {
+			path = "/" + filepath.ToSlash(rel)
+		}
+		label := c.Lookup(path, letter)
+		if label == "" {
+			return nil
+		}
+		fmt.Fprintf(&buf, "%s x %s=0x%s\n", pseudoQuote(path), selinux.XattrName, hex.EncodeToString(append([]byte(label), 0)))
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if buf.Len() == 0 {
+		return false, nil
+	}
+	if _, err := io.WriteString(out, buf.String()); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// fileContextsType maps a directory-entry type to the file_contexts letter.
+func fileContextsType(m fs.FileMode) (byte, bool) {
+	switch {
+	case m.IsDir():
+		return 'd', true
+	case m&fs.ModeSymlink != 0:
+		return 'l', true
+	case m&fs.ModeNamedPipe != 0:
+		return 'p', true
+	case m&fs.ModeSocket != 0:
+		return 's', true
+	case m&fs.ModeCharDevice != 0:
+		return 'c', true
+	case m&fs.ModeDevice != 0:
+		return 'b', true
+	case m.IsRegular():
+		return '-', true
+	}
+	return 0, false
+}
+
+// pseudoQuote double-quotes a pseudo-file pathname, escaping the quote and
+// backslash, so names with spaces or special characters stay one token.
+func pseudoQuote(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	return `"` + s + `"`
+}
+
+var mksquashfsVersionRE = regexp.MustCompile(`(?m)^mksquashfs version (\d+)\.(\d+)`)
+
+// squashfsXattrPseudo reports whether `mksquashfs -version` output names a
+// release (4.6 or later) whose pseudo files can define xattrs.
+func squashfsXattrPseudo(versionOutput string) bool {
+	if m := mksquashfsVersionRE.FindStringSubmatch(versionOutput); m != nil {
+		maj, _ := strconv.Atoi(m[1])
+		minor, _ := strconv.Atoi(m[2])
+		return maj > 4 || maj == 4 && minor >= 6
+	}
+	return false
+}

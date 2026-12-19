@@ -208,8 +208,12 @@ unchanged; the producer must supply the complete descriptor.
 
 ## Live media security limitations
 
-Live ISO boot entries without a labelled root request `enforcing=0`: per-env,
-combined and delta squashfs layouts, and unlabelled DDI EROFS roots.
+Every squashfs live boot entry still requests `enforcing=0`, as do unlabelled
+DDI EROFS roots. Per-env squashfs entries of an image that ships a policy now
+carry labels from the image's own `file_contexts` (a mksquashfs pseudo file,
+squashfs-tools 4.6 or later, no privileged xattr write), but they keep
+`enforcing=0` until a labelled ISO is known to boot enforcing (#281). Only the
+native/browser OCI builders and labelled DDI roots boot enforcing.
 On SELinux-enabled images this means **permissive mode for the entire live
 session**: denials may be logged, but SELinux policy does not block access.
 This is a downgrade from an enforcing source image. It does not disable Unix
