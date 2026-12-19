@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tuna-os/tacklebox/internal/runner"
 )
@@ -700,5 +702,86 @@ func TestInstallLiveLabelled_NewSquashfsToolsPassesPseudoFile(t *testing.T) {
 	}
 	if !m.anyCallContains("selinux-pseudo") || !m.anyCallContains("-pf") {
 		t.Errorf("expected the labelling step, calls: %v", m.callStrings())
+	}
+}
+
+// pinLabellingUnshare makes the mocked unshare script "label" the image: it
+// fills the pseudo file the script names, as the selinux-pseudo helper would.
+func pinLabellingUnshare(t *testing.T, m *mockRunner) {
+	t.Helper()
+	prev := runner.RunFn
+	t.Cleanup(func() { runner.RunFn = prev })
+	re := regexp.MustCompile(`(\S*selinux\.pf)`)
+	runner.RunFn = func(in io.Reader, name string, args ...string) error {
+		for _, a := range args {
+			if strings.Contains(a, "selinux-pseudo") {
+				if mm := re.FindString(a); mm != "" {
+					if err := os.WriteFile(strings.Trim(mm, `'"`), []byte("\"/\" x security.selinux=0x00\n"), 0o600); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return prev(in, name, args...)
+	}
+}
+
+func TestInstallLiveLabelled_LabelledWritesSidecarAndHitKeepsIt(t *testing.T) {
+	origRoot := stagingRoot
+	t.Cleanup(func() { SetStagingRoot(origRoot) })
+	SetStagingRoot(t.TempDir())
+	m := newMockRunner(t)
+	image := "ghcr.io/test/labelled:latest"
+	mockPodmanInspect(m, image, "sha256:labelled-id")
+	orig := mksquashfsVersion
+	t.Cleanup(func() { mksquashfsVersion = orig })
+	mksquashfsVersion = func(string) string { return "mksquashfs version 4.6.1 (2023/03/25)" }
+	pinLabellingUnshare(t, m)
+
+	labelled, err := InstallLiveLabelled(image, filepath.Join(t.TempDir(), "out.sfs"), "")
+	if err != nil || !labelled {
+		t.Fatalf("labelled=%v err=%v", labelled, err)
+	}
+	if !m.anyCallContains("sudo touch ") || !m.anyCallContains(".selinux") {
+		t.Errorf("expected the sidecar to be created: %v", m.callStrings())
+	}
+	// sudo/mv are mocked: stage a cache entry by hand and check the hit path.
+	cache := filepath.Join(stagingRoot, "squashfs-cache")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var cachePath string
+	for _, c := range m.callStrings() {
+		if strings.HasPrefix(c, "sudo mv ") {
+			cachePath = strings.Fields(c)[3]
+		}
+	}
+	if cachePath == "" {
+		t.Fatalf("no cache move recorded: %v", m.callStrings())
+	}
+	if err := os.WriteFile(cachePath, []byte("sfs"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	side := selinuxSidecar(cachePath)
+	if err := os.WriteFile(side, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(side, old, old); err != nil {
+		t.Fatal(err)
+	}
+	labelled, err = InstallLiveLabelled(image, filepath.Join(t.TempDir(), "out2.sfs"), "")
+	if err != nil || !labelled {
+		t.Fatalf("cache hit: labelled=%v err=%v", labelled, err)
+	}
+	st, err := os.Stat(side)
+	if err != nil || time.Since(st.ModTime()) > time.Hour {
+		t.Errorf("sidecar mtime not refreshed on hit: %v %v", st, err)
+	}
+	// Without the sidecar a hit is unlabelled.
+	_ = os.Remove(side)
+	labelled, err = InstallLiveLabelled(image, filepath.Join(t.TempDir(), "out3.sfs"), "")
+	if err != nil || labelled {
+		t.Fatalf("hit without sidecar: labelled=%v err=%v", labelled, err)
 	}
 }

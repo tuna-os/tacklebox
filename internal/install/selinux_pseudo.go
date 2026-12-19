@@ -23,7 +23,14 @@ import (
 // list). It returns false, and writes nothing to out, when the image has no
 // SELinux policy or SELinux is disabled.
 func WriteSelinuxPseudoFile(root string, exclude []string, out io.Writer) (bool, error) {
-	cfg, err := os.Open(filepath.Join(root, "etc/selinux/config"))
+	// Every read of the image's policy goes through os.Root so an absolute or
+	// ".." symlink inside the image cannot reach the build host's files.
+	rt, err := os.OpenRoot(root)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rt.Close() }()
+	cfg, err := rt.Open("etc/selinux/config")
 	if err != nil {
 		return false, nil
 	}
@@ -32,8 +39,8 @@ func WriteSelinuxPseudoFile(root string, exclude []string, out io.Writer) (bool,
 	if ptype == "" {
 		return false, nil
 	}
-	dir := filepath.Join(root, "etc/selinux", ptype, "contexts/files/file_contexts")
-	if st, err := os.Stat(dir); err != nil || !st.Mode().IsRegular() {
+	dir := "etc/selinux/" + ptype + "/contexts/files/file_contexts"
+	if st, err := rt.Stat(dir); err != nil || !st.Mode().IsRegular() {
 		return false, nil
 	}
 	open := func(names ...string) ([]io.Reader, func(), error) {
@@ -45,11 +52,11 @@ func WriteSelinuxPseudoFile(root string, exclude []string, out io.Writer) (bool,
 			}
 		}
 		for _, n := range names {
-			st, err := os.Stat(n)
+			st, err := rt.Stat(n)
 			if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
 				continue
 			}
-			f, err := os.Open(n)
+			f, err := rt.Open(n)
 			if err != nil {
 				closeAll()
 				return nil, func() {}, err
@@ -75,7 +82,7 @@ func WriteSelinuxPseudoFile(root string, exclude []string, out io.Writer) (bool,
 
 	skip := map[string]bool{}
 	for _, e := range exclude {
-		skip[filepath.Clean(e)] = true
+		skip[strings.TrimPrefix(filepath.Clean(e), "/")] = true
 	}
 	// Buffer: a failed walk must not leave a partial pseudo file behind.
 	var buf strings.Builder
@@ -110,6 +117,9 @@ func WriteSelinuxPseudoFile(root string, exclude []string, out io.Writer) (bool,
 	})
 	if err != nil {
 		return false, err
+	}
+	if buf.Len() == 0 {
+		return false, nil
 	}
 	if _, err := io.WriteString(out, buf.String()); err != nil {
 		return false, err

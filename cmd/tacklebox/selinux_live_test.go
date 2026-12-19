@@ -1,0 +1,123 @@
+package main
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/tuna-os/tacklebox/internal/install"
+	"github.com/tuna-os/tacklebox/internal/runner"
+	"github.com/tuna-os/tacklebox/internal/target"
+)
+
+// pinLabelledSquashfs makes the build see squashfs-tools 4.6 and a mocked
+// unshare that fills the pseudo file, as selinux-pseudo does for an image
+// with an SELinux policy.
+func pinLabelledSquashfs(t *testing.T, label bool) {
+	t.Helper()
+	dir := t.TempDir()
+	script := "#!/bin/sh\n[ \"$1\" = -version ] && echo 'mksquashfs version 4.6.1 (2023/03/25)'\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "mksquashfs"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	prev := runner.RunFn
+	t.Cleanup(func() { runner.RunFn = prev })
+	re := regexp.MustCompile(`(\S*selinux\.pf)`)
+	runner.RunFn = func(in io.Reader, name string, args ...string) error {
+		for _, a := range args {
+			if mm := re.FindString(a); label && mm != "" && strings.Contains(a, "selinux-pseudo") {
+				if err := os.WriteFile(strings.Trim(mm, `'"`), []byte("\"/\" x security.selinux=0x00\n"), 0o600); err != nil {
+					return err
+				}
+			}
+		}
+		return prev(in, name, args...)
+	}
+}
+
+func liveOptions(t *testing.T, label bool) string {
+	m := newMockRunner(t)
+	withLiveTestEnv(t, m)
+	pinLabelledSquashfs(t, label)
+	env := baseTestEnv("lab")
+	seedImage(t, m, &env, extractSeed{arch: "x86_64"})
+	storeMount, espMount := t.TempDir(), t.TempDir()
+	tgt := &fakeIsoTarget{fakeTarget: fakeTarget{mode: target.InstallModeLive}, label: "TBX"}
+	if err := installEnvLive(env, liveRecipe(env), tgt, storeMount, espMount, noopTrack, nil); err != nil {
+		t.Fatalf("installEnvLive: %v", err)
+	}
+	return optionsOf(t, readEntry(t, espMount, "lab"))
+}
+
+func TestInstallEnvLiveLabelledRootDropsEnforcing0(t *testing.T) {
+	if opts := liveOptions(t, true); strings.Contains(opts, "enforcing=0") {
+		t.Errorf("labelled squashfs must boot enforcing: %s", opts)
+	}
+}
+
+func TestInstallEnvLiveUnlabelledRootKeepsEnforcing0(t *testing.T) {
+	if opts := liveOptions(t, false); !strings.Contains(opts, "enforcing=0") {
+		t.Errorf("unlabelled squashfs must keep enforcing=0: %s", opts)
+	}
+}
+
+func TestX13sKernelArgsLabelled(t *testing.T) {
+	r := x13sTestRecipe()
+	boot := install.BootFiles{}
+	if args := x13sKernelArgs("e", "L", true, boot, r); slices.Contains(args, "enforcing=0") {
+		t.Errorf("labelled: %v", args)
+	}
+	if args := x13sKernelArgs("e", "L", false, boot, r); !slices.Contains(args, "enforcing=0") {
+		t.Errorf("unlabelled: %v", args)
+	}
+}
+
+func TestSelinuxPseudoCommand(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"etc/selinux/config": "SELINUX=enforcing\nSELINUXTYPE=targeted\n",
+		"etc/selinux/targeted/contexts/files/file_contexts": "/.*\tsystem_u:object_r:default_t:s0\n/\t-d\tsystem_u:object_r:root_t:s0\n",
+		"skipme/a": "x",
+	}
+	for n, b := range files {
+		p := filepath.Join(root, n)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(t.TempDir(), "pf")
+	if err := os.WriteFile(out, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := selinuxPseudoCmd.Flags().Set("exclude", "skipme"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = selinuxPseudoCmd.Flags().Set("exclude", "") })
+	if err := selinuxPseudoCmd.RunE(selinuxPseudoCmd, []string{root, out}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(out)
+	if !strings.Contains(string(got), `"/" x security.selinux=0x`) || strings.Contains(string(got), "skipme") {
+		t.Errorf("pseudo file:\n%s", got)
+	}
+
+	// No policy: the file stays empty.
+	empty := t.TempDir()
+	if err := os.WriteFile(out, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := selinuxPseudoCmd.RunE(selinuxPseudoCmd, []string{empty, out}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(out); len(got) != 0 {
+		t.Errorf("expected empty, got %q", got)
+	}
+}

@@ -111,8 +111,12 @@ func installLive(image, dstSquashfs, compression string, label bool) (bool, erro
 			touchCacheHit(cachePath)
 			labelled := false
 			if tboxPath != "" {
-				_, serr := os.Stat(selinuxSidecar(cachePath))
-				labelled = serr == nil
+				if _, serr := os.Stat(selinuxSidecar(cachePath)); serr == nil {
+					labelled = true
+					// Keep the marker as fresh as the squashfs so pruning
+					// by age cannot separate them.
+					touchCacheHit(selinuxSidecar(cachePath))
+				}
 			}
 			return labelled, placeSquashfs(cachePath, dstSquashfs)
 		}
@@ -184,15 +188,16 @@ if [ -s %s ]; then set -- -pf %s; else set --; fi
 		st, err := os.Stat(pfPath)
 		labelled = err == nil && st.Size() > 0
 	}
+	if err := stashSquashfs(tmpPath, cachePath, dstSquashfs); err != nil {
+		return labelled, err
+	}
+	// Marker after the move, so a failed move leaves no orphan sidecar.
 	if labelled && cachePath != "" {
-		if err := runner.Run("sudo", "mkdir", "-p", filepath.Dir(cachePath)); err != nil {
-			return false, err
-		}
 		if err := runner.Run("sudo", "touch", selinuxSidecar(cachePath)); err != nil {
 			return false, err
 		}
 	}
-	return labelled, stashSquashfs(tmpPath, cachePath, dstSquashfs)
+	return labelled, nil
 }
 
 // InstallLiveWithStore is the composefs VFS-embed variant of InstallLive.

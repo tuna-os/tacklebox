@@ -97,3 +97,44 @@ func TestSquashfsXattrPseudo(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteSelinuxPseudoFile_LeadingSlashExcludeAndEmpty(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"etc/selinux/config": "SELINUX=enforcing\nSELINUXTYPE=targeted\n",
+		"etc/selinux/targeted/contexts/files/file_contexts": fixtureContexts,
+		"opt/x": "x",
+	})
+	var out bytes.Buffer
+	if ok, err := WriteSelinuxPseudoFile(root, []string{"/opt"}, &out); err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if strings.Contains(out.String(), `"/opt`) {
+		t.Errorf("leading-slash exclude ignored:\n%s", out.String())
+	}
+
+	// A policy whose contexts match nothing emits nothing and is unlabelled.
+	empty := t.TempDir()
+	writeTree(t, empty, map[string]string{
+		"etc/selinux/config": "SELINUX=enforcing\nSELINUXTYPE=targeted\n",
+		"etc/selinux/targeted/contexts/files/file_contexts": "/nomatch\tsystem_u:object_r:x_t:s0\n",
+	})
+	out.Reset()
+	if ok, err := WriteSelinuxPseudoFile(empty, nil, &out); err != nil || ok || out.Len() != 0 {
+		t.Errorf("ok=%v err=%v out=%q", ok, err, out.String())
+	}
+}
+
+func TestWriteSelinuxPseudoFile_SymlinkCannotEscapeRoot(t *testing.T) {
+	host := t.TempDir()
+	writeTree(t, host, map[string]string{"config": "SELINUX=enforcing\nSELINUXTYPE=targeted\n"})
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"etc/selinux/x": ""})
+	if err := os.Symlink(filepath.Join(host, "config"), filepath.Join(root, "etc/selinux/config")); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if ok, err := WriteSelinuxPseudoFile(root, nil, &out); err != nil || ok {
+		t.Errorf("host file followed: ok=%v err=%v", ok, err)
+	}
+}
