@@ -40,10 +40,10 @@ Tacklebox:
 Native and browser OCI builds label the live root of an image with an SELinux
 policy and do not request permissive mode, and DDI builds omit `enforcing=0`
 when the supplied EROFS root already carries SELinux labels. Per-environment,
-combined and delta squashfs live entries of such an image carry labels from
-build time (squashfs-tools 4.6 or later) and boot enforcing. Offline-store and
-unlabelled squashfs entries, and every
-unlabelled DDI root, still request **SELinux permissive mode** (`enforcing=0`) for
+combined, delta and offline-store squashfs live entries of such an image carry labels from
+build time (squashfs-tools 4.6 or later) and boot enforcing. Squashfs entries of
+an image without a policy, built with an older mksquashfs or whose labelling
+failed, and every unlabelled DDI root, still request **SELinux permissive mode** (`enforcing=0`) for
 the entire live session, even if the source image uses SELinux to enforce access
 rules. This does not describe the SELinux mode of an installed system; verify
 that system's policy and mode independently.

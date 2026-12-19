@@ -208,13 +208,14 @@ unchanged; the producer must supply the complete descriptor.
 
 ## Live media security limitations
 
-Per-env, combined and delta squashfs entries of an image that ships a policy
+Per-env, combined, delta and offline-store squashfs entries of an image that ships a policy
 carry labels from the image's own `file_contexts` (a mksquashfs pseudo file,
 squashfs-tools 4.6 or later, no privileged xattr write; a combined squashfs is
 labelled only if every env is, and a delta store only if the base and every
 delta are, since the delta stage is walked with the env image as policy root)
-and boot enforcing. Offline-store and unlabelled squashfs entries, and unlabelled DDI EROFS roots,
-still request `enforcing=0` (#281). The native/browser OCI builders and
+and boot enforcing. Squashfs entries of an image without a policy, built with an older
+mksquashfs, or whose labelling failed, and unlabelled DDI EROFS roots, still
+request `enforcing=0`. The native/browser OCI builders and
 labelled DDI roots also boot enforcing.
 On SELinux-enabled images this means **permissive mode for the entire live
 session**: denials may be logged, but SELinux policy does not block access.

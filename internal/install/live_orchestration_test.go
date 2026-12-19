@@ -812,3 +812,57 @@ func TestInstallLiveLabelled_LabelledWritesSidecarAndHitKeepsIt(t *testing.T) {
 		t.Fatalf("hit without sidecar: labelled=%v err=%v", labelled, err)
 	}
 }
+
+func TestVFSStoreScript_LabelledKeepsContainersStorage(t *testing.T) {
+	s := vfsStoreScript("img", "/store", "/usr/bin/mksquashfs", "/tmp/o.sfs", "", "131072", "/usr/bin/tbox", "/tmp/selinux.pf")
+	if !strings.Contains(s, "selinux-pseudo") || !strings.Contains(s, "squash -pf") {
+		t.Errorf("expected the labelling step:\n%s", s)
+	}
+	if strings.Contains(s, "var/lib/containers/storage -") || strings.Contains(s, "--exclude 'var/lib/containers/storage'") ||
+		strings.Contains(s, "-e var/lib/containers/storage") {
+		t.Errorf("embedded store must not be excluded:\n%s", s)
+	}
+	if !strings.Contains(s, "--exclude 'proc'") {
+		t.Errorf("expected standard excludes:\n%s", s)
+	}
+	if plain := vfsStoreScript("img", "/store", "/usr/bin/mksquashfs", "/tmp/o.sfs", "", "131072", "", ""); strings.Contains(plain, "selinux-pseudo") {
+		t.Errorf("unlabelled script must not label:\n%s", plain)
+	}
+}
+
+func vfsLabelTest(t *testing.T, version string, fill bool) (bool, *mockRunner) {
+	t.Helper()
+	m := newMockRunner(t)
+	orig := mksquashfsVersion
+	t.Cleanup(func() { mksquashfsVersion = orig })
+	mksquashfsVersion = func(string) string { return version }
+	if fill {
+		pinLabellingUnshare(t, m)
+	}
+	store := t.TempDir()
+	prevVFS := vfsStorePath
+	t.Cleanup(func() { vfsStorePath = prevVFS })
+	SetVFSStorePath(store)
+	labelled, err := InstallLiveLabelled("ghcr.io/test/vfs:latest", filepath.Join(t.TempDir(), "out.sfs"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return labelled, m
+}
+
+func TestInstallLiveLabelled_VFSStoreLabelled(t *testing.T) {
+	labelled, m := vfsLabelTest(t, "mksquashfs version 4.6.1 (2023/03/25)", true)
+	if !labelled {
+		t.Error("VFS-store variant must no longer short-circuit to unlabelled")
+	}
+	if !m.anyCallContains("selinux-pseudo") {
+		t.Errorf("expected the labelling step: %v", m.callStrings())
+	}
+}
+
+func TestInstallLiveLabelled_VFSStoreOldMksquashfs(t *testing.T) {
+	labelled, m := vfsLabelTest(t, "mksquashfs version 4.5.1", true)
+	if labelled || m.anyCallContains("selinux-pseudo") {
+		t.Errorf("mksquashfs < 4.6 must skip labelling (labelled=%v): %v", labelled, m.callStrings())
+	}
+}

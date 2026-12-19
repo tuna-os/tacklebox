@@ -59,11 +59,9 @@ func InstallLive(image, dstSquashfs, compression string) error {
 // returned labelled is true. Labelling is best-effort: if the walk or
 // mksquashfs -pf fails, the build falls back to an unlabelled squash with a CI
 // warning and labelled is false. Boot arguments are unchanged either way. With
-// no policy or an older mksquashfs the output is that of InstallLive. The VFS-store variant is never labelled.
+// no policy or an older mksquashfs the output is that of InstallLive. The
+// VFS-store variant is labelled the same way.
 func InstallLiveLabelled(image, dstSquashfs, compression string) (labelled bool, err error) {
-	if vfsStorePath != "" {
-		return false, InstallLive(image, dstSquashfs, compression)
-	}
 	return installLive(image, dstSquashfs, compression, true)
 }
 
@@ -80,7 +78,7 @@ func selinuxSidecar(cachePath string) string { return cachePath + ".selinux" }
 
 func installLive(image, dstSquashfs, compression string, label bool) (bool, error) {
 	if vfsStorePath != "" {
-		return false, InstallLiveWithStore(image, vfsStorePath, dstSquashfs, compression)
+		return installLiveWithStore(image, vfsStorePath, dstSquashfs, compression, label)
 	}
 
 	mountSerialise.Lock()
@@ -235,27 +233,15 @@ fi`,
 // This is zero-copy for the image rootfs — only the store is copied into the
 // upper dir. The approach follows dakota-iso's pattern for composefs targets.
 func InstallLiveWithStore(image, storePath, dstSquashfs, compression string) error {
-	mountSerialise.Lock()
-	defer mountSerialise.Unlock()
+	_, err := installLiveWithStore(image, storePath, dstSquashfs, compression, false)
+	return err
+}
 
-	mksquashfsPath, err := exec.LookPath("mksquashfs")
-	if err != nil {
-		return fmt.Errorf("mksquashfs not found in PATH: %w", err)
-	}
-	level, block := squashParams(compression)
-
-	tmpPath, err := tempSquashFile()
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(filepath.Dir(filepath.Dir(tmpPath)))
-
-	// Keep the VFS root private while granting the selected unshare user access.
-	if err := privateBuildDir(storePath); err != nil {
-		return err
-	}
-
-	script := fmt.Sprintf(`set -eu
+// vfsStoreScript is the unshare script of the VFS-embed build. A non-empty
+// tboxPath adds the best-effort SELinux pseudo-file step (pfPath); the embedded
+// store is deliberately not excluded, so it is labelled too.
+func vfsStoreScript(image, storePath, mksquashfsPath, tmpPath, level, block, tboxPath, pfPath string) string {
+	head := fmt.Sprintf(`set -eu
 LOWER=$(podman image mount %[1]s)
 trap 'podman image unmount %[1]s >/dev/null 2>&1 || true' EXIT
 
@@ -277,18 +263,98 @@ fi
 # Overlay mount: lower=image rootfs, upper=VFS store additions.
 mount -t overlay overlay -o lowerdir="$LOWER",upperdir="$UPPER",workdir="$WORK" "$STAGE"
 
-%[3]s "$STAGE" %[4]s \
-  -noappend %[5]s -b %[6]s \
+`, shellEsc(image), shellEsc(storePath))
+	if tboxPath == "" {
+		return head + fmt.Sprintf(`%[1]s "$STAGE" %[2]s \
+  -noappend %[3]s -b %[4]s \
   -processors 4 \
   -e proc -e sys -e dev -e run -e tmp
-`,
-		shellEsc(image), shellEsc(storePath),
-		mksquashfsPath, shellEsc(tmpPath),
-		squashCompArgs(level), block)
+`, mksquashfsPath, shellEsc(tmpPath), squashCompArgs(level), block)
+	}
+	var excl strings.Builder
+	for _, x := range squashExcludes {
+		if x == "var/lib/containers/storage" {
+			continue
+		}
+		fmt.Fprintf(&excl, " --exclude %s", shellEsc(x))
+	}
+	return head + fmt.Sprintf(`PF=%[4]s
+%[3]s selinux-pseudo "$STAGE" "$PF"%[5]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')"; : > "$PF"; }
+squash() {
+  %[6]s "$STAGE" %[2]s "$@" \
+    -noappend %[7]s -b %[8]s \
+    -processors 4 \
+    -e proc -e sys -e dev -e run -e tmp
+}
+if [ -s "$PF" ]; then
+  N=$(wc -l < "$PF")
+  echo ">>> [live] selinux pseudo file: $N lines"
+  VER=$(%[6]s -version | head -n1)
+  echo "$VER"
+  if squash -pf "$PF" >"$PF.log" 2>&1; then
+    echo "::notice title=SELinux labels embedded::$N pseudo-file lines"
+  else
+    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')"
+    : > "$PF"
+    squash
+  fi
+else
+  squash
+fi
+`, shellEsc(image), shellEsc(tmpPath), shellEsc(tboxPath), shellEsc(pfPath), excl.String(),
+		mksquashfsPath, squashCompArgs(level), block)
+}
+
+// installLiveWithStore is InstallLiveWithStore plus best-effort build-time
+// SELinux labelling (label=true, mksquashfs 4.6+). labelled is true only when
+// the pseudo file is non-empty after the script.
+func installLiveWithStore(image, storePath, dstSquashfs, compression string, label bool) (bool, error) {
+	mountSerialise.Lock()
+	defer mountSerialise.Unlock()
+
+	mksquashfsPath, err := exec.LookPath("mksquashfs")
+	if err != nil {
+		return false, fmt.Errorf("mksquashfs not found in PATH: %w", err)
+	}
+	tboxPath := ""
+	if label && squashfsXattrPseudo(mksquashfsVersion(mksquashfsPath)) {
+		if tboxPath, err = os.Executable(); err != nil {
+			tboxPath = ""
+		}
+	}
+	level, block := squashParams(compression)
+
+	tmpPath, err := tempSquashFile()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = os.RemoveAll(filepath.Dir(filepath.Dir(tmpPath))) }()
+
+	// Keep the VFS root private while granting the selected unshare user access.
+	if err := privateBuildDir(storePath); err != nil {
+		return false, err
+	}
+
+	pfPath := ""
+	if tboxPath != "" {
+		pfPath = filepath.Join(filepath.Dir(tmpPath), "selinux.pf")
+		if err := os.WriteFile(pfPath, nil, 0600); err != nil {
+			return false, err
+		}
+		if err := os.Chmod(pfPath, 0666); err != nil {
+			return false, err
+		}
+	}
+	script := vfsStoreScript(image, storePath, mksquashfsPath, tmpPath, level, block, tboxPath, pfPath)
 
 	fmt.Printf(">>> [live+vfs] squashing %s + VFS store -> %s (podman unshare, overlay merge)\n", image, dstSquashfs)
 	if err := RunUnshare(script); err != nil {
-		return fmt.Errorf("squashfs with VFS store %s: %w", image, err)
+		return false, fmt.Errorf("squashfs with VFS store %s: %w", image, err)
+	}
+	labelled := false
+	if pfPath != "" {
+		st, err := os.Stat(pfPath)
+		labelled = err == nil && st.Size() > 0
 	}
 
 	// Cache disabled for VFS-embed builds: the cache key would need to
@@ -296,12 +362,12 @@ mount -t overlay overlay -o lowerdir="$LOWER",upperdir="$UPPER",workdir="$WORK" 
 	// The store is built once and shared across envs, so the extra build
 	// time is acceptable.
 	if err := runner.Run("sudo", "mkdir", "-p", filepath.Dir(dstSquashfs)); err != nil {
-		return err
+		return false, err
 	}
 	if err := runner.Run("sudo", "mv", tmpPath, dstSquashfs); err != nil {
-		return fmt.Errorf("move squashfs to %s: %w", dstSquashfs, err)
+		return false, fmt.Errorf("move squashfs to %s: %w", dstSquashfs, err)
 	}
-	return nil
+	return labelled, nil
 }
 
 // LiveEnv is the (env ID, image ref) pair InstallLiveCombined needs from
