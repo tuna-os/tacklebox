@@ -77,8 +77,14 @@ rmi)
 	exit $rc
 	;;
 image)
-	[ "$1" = exists ] || { echo "image $*" >> "$S/forbidden.log"; exit 1; }
-	find_image "$2" >/dev/null
+	case "$1" in
+	exists) find_image "$2" >/dev/null ;;
+	inspect) # image inspect --format '{{.Id}}' REF: prints the image id
+		p=$(find_image "$4") || exit 125
+		basename "$p"
+		;;
+	*) echo "image $*" >> "$S/forbidden.log"; exit 1 ;;
+	esac
 	;;
 pull)
 	n=$(cat "$S/pull-count" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$S/pull-count"
