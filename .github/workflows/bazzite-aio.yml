@@ -74,18 +74,26 @@ jobs:
       - name: prepare output base for cache restore
         run: just ci-claim /var/tmp/tbx /mnt/iso-out
 
+      - name: pre-pull images
+        run: just ci-pull-recipe-images examples/bazzite-aio.json 6
+
+      # Content key: changes only when a pulled image ID or the cache format
+      # does, so unchanged images hit exactly and nothing is saved.
+      - name: compute build cache key
+        id: cachekey
+        env:
+          CACHE_SALT: ${{ hashFiles('internal/install/**', 'go.sum', 'examples/bazzite-aio.json') }}
+        run: just ci-cache-key-recipe examples/bazzite-aio.json
+
       - name: restore build caches
         uses: actions/cache@v6.1.0
         with:
           path: |
             /var/tmp/tbx/initramfs-cache
             /var/tmp/tbx/squashfs-cache
-          key: tbox-bazzite-cache-${{ github.run_id }}
+          key: tbox-bazzite-cache-${{ steps.cachekey.outputs.key }}
           restore-keys: |
             tbox-bazzite-cache-
-
-      - name: pre-pull images
-        run: just ci-pull-recipe-images examples/bazzite-aio.json 6
 
       - name: build Bazzite AIO ISO
         run: just ci-example-iso-build bazzite-aio

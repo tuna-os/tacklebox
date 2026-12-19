@@ -569,3 +569,49 @@ func TestCleanupPruneCanBeDisabled(t *testing.T) {
 		t.Fatal("CI_PRUNE_CACHES=0 still pruned")
 	}
 }
+
+func TestCacheKeyIsContentAddressed(t *testing.T) {
+	e := newEnv(t)
+	e.vars["PODMAN"] = e.bin + "/podman"
+	e.vars["CACHE_SALT"] = "salt1"
+	e.image("id-a", "name=r/a:1")
+	e.image("id-b", "name=r/b:1")
+
+	key := func() string {
+		t.Helper()
+		out, rc := e.run("ci-cache-key.sh", "r/a:1", "r/b:1")
+		if rc != 0 {
+			t.Fatalf("rc=%d: %s", rc, out)
+		}
+		ls := lines(out)
+		return ls[len(ls)-1]
+	}
+	k1 := key()
+	if len(k1) != 16 {
+		t.Fatalf("key %q is not 16 hex chars", k1)
+	}
+	if k1 != key() {
+		t.Fatal("same images and salt must give the same key")
+	}
+	if out, _ := e.run("ci-cache-key.sh", "r/b:1", "r/a:1"); !strings.HasSuffix(strings.TrimSpace(out), k1) {
+		t.Fatalf("ref order must not matter: %s (want %s)", out, k1)
+	}
+	e.vars["CACHE_SALT"] = "salt2"
+	if key() == k1 {
+		t.Fatal("a different salt must change the key")
+	}
+	e.vars["CACHE_SALT"] = "salt1"
+	e.image("id-b", "name=r/c:1") // r/b:1 now missing; id-c replaces it
+	e.image("id-c", "name=r/b:1")
+	if key() == k1 {
+		t.Fatal("a changed image id must change the key")
+	}
+}
+
+func TestCacheKeyFailsOnMissingImage(t *testing.T) {
+	e := newEnv(t)
+	e.vars["PODMAN"] = e.bin + "/podman"
+	if out, rc := e.run("ci-cache-key.sh", "r/none:1"); rc == 0 {
+		t.Fatalf("expected failure for an unpulled image: %s", out)
+	}
+}

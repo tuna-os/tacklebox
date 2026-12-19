@@ -255,6 +255,16 @@ ci-pull-images +images:
 ci-pull-recipe-images recipe par="6":
     jq -r '.bootable_environments[].image' {{recipe}} | PULL_ATTEMPTS=1 PULL_PARALLEL={{par}} xargs -r scripts/ci-pull.sh
 
+# Content key for the build caches: sha256 over the pulled images' IDs + CACHE_SALT
+[doc("Content key for the build caches (image IDs + CACHE_SALT); writes key= to GITHUB_OUTPUT")]
+ci-cache-key *images:
+    scripts/ci-cache-key.sh {{images}}
+
+# Same, for every image a recipe boots (run after ci-pull-recipe-images)
+[doc("Content key for the build caches from a recipe's images (run after the pull)")]
+ci-cache-key-recipe recipe:
+    jq -r '.bootable_environments[].image' {{recipe}} | xargs -r scripts/ci-cache-key.sh
+
 # Build the fixture live images, labelled with CI_OWNER so ci-cleanup can find
 # them. podman_cmd picks the store: "sudo podman" (root) or "podman" (user).
 

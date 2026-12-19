@@ -183,13 +183,31 @@ jobs:
 
       # Persist the image-ID-keyed build caches across runs. tacklebox keys
       # cache entries by image ID internally, so restoring a stale snapshot
-      # is harmless (changed images simply miss). Rolling key: every run
-      # saves a fresh snapshot, restore picks the most recent. Saves the
-      # ~2 min/env dracut initramfs rebuild on cache-warm runs.
+      # is harmless (changed images simply miss). The cache key is a content
+      # key (sha256 of the pulled image IDs + a hash of the cache-writing
+      # code, `just ci-cache-key`), so unchanged images hit exactly and
+      # actions/cache saves nothing; changed images restore the newest entry
+      # via the prefix, ci-cleanup prunes what the job did not use, and one
+      # new entry is saved. Saves the ~2 min/env dracut initramfs rebuild on
+      # cache-warm runs.
       # Also writes the ownership marker ci-cleanup requires before it will
       # touch anything under /mnt/tbx.
       - name: prepare output base for cache restore
         run: just ci-prepare-out
+
+      - name: pre-pull fixture images
+        # Quay CDN occasionally drops blobs mid-transfer (unexpected EOF).
+        # Retry up to 3 times with exponential backoff. Pulls are recorded so
+        # ci-cleanup removes only what this job added to the store.
+        run: just ci-pull-images quay.io/centos-bootc/centos-bootc:stream10 quay.io/fedora/fedora-bootc:44
+
+      # Content key: changes only when a pulled image ID or the cache format
+      # does, so unchanged images hit exactly and nothing is saved.
+      - name: compute build cache key
+        id: cachekey
+        env:
+          CACHE_SALT: ${{ hashFiles('internal/install/**', 'go.sum') }}
+        run: just ci-cache-key quay.io/centos-bootc/centos-bootc:stream10 quay.io/fedora/fedora-bootc:44
 
       - name: restore build caches
         uses: actions/cache@v6.1.0
@@ -197,15 +215,9 @@ jobs:
           path: |
             /mnt/tbx/initramfs-cache
             /mnt/tbx/squashfs-cache
-          key: tbox-build-cache-${{ github.run_id }}
+          key: tbox-build-cache-${{ steps.cachekey.outputs.key }}
           restore-keys: |
             tbox-build-cache-
-
-      - name: pre-pull fixture images
-        # Quay CDN occasionally drops blobs mid-transfer (unexpected EOF).
-        # Retry up to 3 times with exponential backoff. Pulls are recorded so
-        # ci-cleanup removes only what this job added to the store.
-        run: just ci-pull-images quay.io/centos-bootc/centos-bootc:stream10 quay.io/fedora/fedora-bootc:44
 
       - name: tacklebox build (2-env block image)
         run: just ci-smoke-build

@@ -165,6 +165,13 @@ context described above.
   `squashfs-cache/` are keyed by image ID, so a stale restore is harmless
   (changed images simply miss) and a warm cache saves ~2-3 min per env. The
   only deletion is `ci-cleanup`'s prune of entries the job did not use.
+- **Never put `github.run_id` in a cache key.** The `actions/cache` step comes
+  after the image pull and uses `<prefix>-<content key>` from
+  `just ci-cache-key` / `ci-cache-key-recipe` (sha256 of the pulled image IDs
+  plus `CACHE_SALT`, a `hashFiles` of `internal/install/**`, `go.sum` and the
+  recipe), with the bare prefix as `restore-keys`. Unchanged images hit
+  exactly and nothing is saved; changed images restore the newest entry, the
+  prune drops stale files, and one entry is saved.
 - **Don't relax the ISO size assertions** in `iso-smoke` — the dedup and
   delta bounds are deliberately loose so they catch "dedup silently did
   nothing" without being flaky about compression noise. A failure there means

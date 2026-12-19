@@ -98,13 +98,36 @@ jobs:
       - name: prepare output base for cache restore
         run: just ci-prepare-out
 
+      # A caller-supplied recipe's images are pulled up front so their IDs can
+      # key the cache; the default fixture pair is rebuilt per run and has no
+      # stable ID, so that key is the format salt alone.
+      - name: pre-pull recipe images
+        if: inputs.recipe != ''
+        env:
+          RECIPE: ${{ inputs.recipe }}
+        run: just ci-pull-recipe-images "$RECIPE" 3
+
+      # Content key: changes only when a pulled image ID or the cache format
+      # does, so unchanged images hit exactly and nothing is saved.
+      - name: compute build cache key
+        id: cachekey
+        env:
+          CACHE_SALT: ${{ hashFiles('internal/install/**', 'go.sum') }}-${{ inputs.recipe != '' && hashFiles(inputs.recipe) || 'fixture' }}
+          RECIPE: ${{ inputs.recipe }}
+        run: |
+          if [ -n "$RECIPE" ]; then
+            just ci-cache-key-recipe "$RECIPE"
+          else
+            just ci-cache-key
+          fi
+
       - name: restore build caches
         uses: actions/cache@v6.1.0
         with:
           path: |
             /mnt/tbx/initramfs-cache
             /mnt/tbx/squashfs-cache
-          key: tbox-poc-cache-${{ github.run_id }}
+          key: tbox-poc-cache-${{ steps.cachekey.outputs.key }}
           restore-keys: |
             tbox-poc-cache-
 
