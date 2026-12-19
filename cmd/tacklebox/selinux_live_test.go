@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tuna-os/tacklebox/internal/install"
 	"github.com/tuna-os/tacklebox/internal/runner"
 	"github.com/tuna-os/tacklebox/internal/target"
 )
@@ -52,9 +54,21 @@ func liveOptions(t *testing.T, label bool) string {
 	return optionsOf(t, readEntry(t, espMount, "lab"))
 }
 
-func TestInstallEnvLiveLabelledRootKeepsEnforcing0(t *testing.T) {
-	if opts := liveOptions(t, true); !strings.Contains(opts, "enforcing=0") {
-		t.Errorf("labelled squashfs still boots enforcing=0 in this slice: %s", opts)
+func TestInstallEnvLiveLabelledRootBootsEnforcing(t *testing.T) {
+	if opts := liveOptions(t, true); strings.Contains(opts, "enforcing=0") {
+		t.Errorf("labelled squashfs must not boot enforcing=0: %s", opts)
+	}
+}
+
+func TestX13sKernelArgsSelinux(t *testing.T) {
+	r := x13sTestRecipe()
+	boot := install.BootFiles{}
+	has := func(args []string) bool { return slices.Contains(args, "enforcing=0") }
+	if has(x13sKernelArgs("e", "L", true, boot, r)) {
+		t.Error("labelled x13s root must not boot enforcing=0")
+	}
+	if !has(x13sKernelArgs("e", "L", false, boot, r)) {
+		t.Error("unlabelled x13s root must keep enforcing=0")
 	}
 }
 

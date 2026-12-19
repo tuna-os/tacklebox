@@ -17,6 +17,7 @@ import (
 	"github.com/tuna-os/tacklebox/internal/install"
 	"github.com/tuna-os/tacklebox/internal/kernelcmdline"
 	"github.com/tuna-os/tacklebox/internal/liveboot"
+	"github.com/tuna-os/tacklebox/internal/livemedia"
 	"github.com/tuna-os/tacklebox/internal/recipe"
 	"github.com/tuna-os/tacklebox/internal/runner"
 	"github.com/tuna-os/tacklebox/internal/target"
@@ -101,8 +102,8 @@ func x13sScope(r recipe.MediaRecipe, iso, block bool) liveboot.Scope {
 // x13sKernelArgs is the live command line of an X13s environment: the
 // generic live arguments, the image's kargs.d, the recipe's kargs, the
 // internal-disk safety arguments and exactly one gate argument.
-func x13sKernelArgs(envID, label string, boot install.BootFiles, r recipe.MediaRecipe) []string {
-	args := strings.Fields(envBootOptions(kernelcmdline.Live(envID, label), boot, r))
+func x13sKernelArgs(envID, label string, labelled bool, boot install.BootFiles, r recipe.MediaRecipe) []string {
+	args := strings.Fields(envBootOptions(livemedia.SelinuxKargs(kernelcmdline.Live(envID, label), labelled, false), boot, r))
 	for _, arg := range append(slices.Clone(x13sSafetyArgs), x13sGateArg) {
 		if !slices.Contains(args, arg) {
 			args = append(args, arg)
@@ -208,7 +209,7 @@ func installEnvX13sLive(env recipe.BootableEnvironment, r recipe.MediaRecipe, is
 		return nil, fmt.Errorf("squashfs %s: %w", env.ID, err)
 	}
 	if labelled {
-		fmt.Printf(">>> [live] %s: squashfs carries SELinux labels (boot stays enforcing=0 until the enforcing slice of #281)\n", env.ID)
+		fmt.Printf(">>> [live] %s: squashfs carries SELinux labels; live entry boots enforcing\n", env.ID)
 	}
 
 	bootDir := filepath.Join(espMount, "images", "pxeboot", env.ID)
@@ -260,7 +261,7 @@ func installEnvX13sLive(env recipe.BootableEnvironment, r recipe.MediaRecipe, is
 		KernelPackageBuild:  initrd.KernelPackageBuild,
 		SourceFiles:         initrd.Sources,
 	}
-	args := x13sKernelArgs(env.ID, iso.IsoLabel(), boot, r)
+	args := x13sKernelArgs(env.ID, iso.IsoLabel(), labelled, boot, r)
 	bundle, receipt, err := liveboot.OrchestrateX13sLive(liveboot.X13sLiveRequest{
 		Directory: x.directory,
 		Manifest:  x.manifest,
