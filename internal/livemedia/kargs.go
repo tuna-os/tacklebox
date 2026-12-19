@@ -28,3 +28,13 @@ func LiveKargs(envID, label, squashimg, extra string) string {
 func EnforcingKargs(kargs string) string {
 	return strings.Replace(kargs, " enforcing=0", "", 1)
 }
+
+// SelinuxKargs applies the SELinux policy of a live root to its arguments. A
+// labelled root boots enforcing unless permissive is requested; an unlabelled
+// root keeps enforcing=0.
+func SelinuxKargs(kargs string, labelled, permissive bool) string {
+	if labelled && !permissive {
+		return EnforcingKargs(kargs)
+	}
+	return kargs
+}
