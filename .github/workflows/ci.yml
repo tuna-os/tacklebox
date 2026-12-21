@@ -129,10 +129,8 @@ jobs:
     needs: lint-test
     if: always()
     permissions:
-      actions: read
       contents: read
-      pull-requests: read
-    uses: tuna-os/.github/.github/workflows/reusable-codecov-upload-check.yml@2e9d78391a5c15355b47e1da4c13d6be20bf3bbd # main
+    uses: tuna-os/.github/.github/workflows/reusable-codecov-upload-check.yml@7033c8703d8778162700f39451a956a5078e6229 # main
     with:
       enforce: true
 
