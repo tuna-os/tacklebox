@@ -127,7 +127,7 @@ vet:
 
 # go test with a coverage summary
 test-cover:
-    go test -cover -covermode=set ./...
+    go test -covermode=set -coverprofile=coverage.out ./...
 
 # CLI help surface (integration tag, help-only)
 test-integration-help:

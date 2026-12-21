@@ -90,6 +90,16 @@ jobs:
       - name: go test with coverage summary
         run: just test-cover
 
+      - name: verify coverage profile
+        run: test -s coverage.out
+
+      - name: upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage.out
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
       # Integration-tag help checks: builds the binary and execs --help
       # for every subcommand. Confirms the CLI surface matches what CI depends on.
       - name: go test (integration tag, help-only)
@@ -114,6 +124,15 @@ jobs:
           additional_files: src/dracut/95tbox-root/module-setup.sh src/dracut/95tbox-root/tbox-root-mount.sh src/dracut/90tbox-live/module-setup.sh src/dracut/90tbox-live/parse-tbox-live.sh src/dracut/90tbox-live/tbox-live-root.sh src/dracut/90tbox-live/tbox-live-generator.sh src/dracut/90tbox-live/tbox-live-mount.sh scripts/test-boot.sh
           severity: warning
           version: v0.11.0
+
+  codecov-upload-check:
+    needs: lint-test
+    if: always()
+    permissions:
+      contents: read
+    uses: tuna-os/.github/.github/workflows/reusable-codecov-upload-check.yml@7033c8703d8778162700f39451a956a5078e6229 # main
+    with:
+      enforce: true
 
   # ── Stage 3: two-env disk-build smoke, verify, update, and boot ────────────
   # Builds a 10 GB loop image with two distinct upstream bootc images and
