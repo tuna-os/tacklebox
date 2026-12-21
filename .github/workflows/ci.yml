@@ -90,6 +90,9 @@ jobs:
       - name: go test with coverage summary
         run: just test-cover
 
+      - name: verify coverage profile
+        run: test -s coverage.out
+
       - name: upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
@@ -123,6 +126,12 @@ jobs:
           version: v0.11.0
 
   codecov-upload-check:
+    needs: lint-test
+    if: always()
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     uses: tuna-os/.github/.github/workflows/reusable-codecov-upload-check.yml@2e9d78391a5c15355b47e1da4c13d6be20bf3bbd # main
     with:
       enforce: true
