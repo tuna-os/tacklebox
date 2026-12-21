@@ -63,11 +63,15 @@ func TestClearEnvDir_NormalDir(t *testing.T) {
 	}
 }
 
-// skipIfNoSudo skips the test when sudo is not found in PATH.
+// skipIfNoSudo skips the test when sudo is unavailable or cannot run non-interactively.
 func skipIfNoSudo(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("sudo"); err != nil {
+	sudo, err := exec.LookPath("sudo")
+	if err != nil {
 		t.Skip("sudo not available in test environment")
+	}
+	if err := exec.Command(sudo, "-n", "true").Run(); err != nil {
+		t.Skipf("sudo cannot run non-interactively: %v", err)
 	}
 }
 
