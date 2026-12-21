@@ -85,3 +85,34 @@ func TestParseNoFiles(t *testing.T) {
 		t.Fatalf("no kargs.d means no arguments, got %q, %v", got, err)
 	}
 }
+
+func FuzzParse(f *testing.F) {
+	f.Add("plain.toml", []byte(`kargs = ["quiet", "console=ttyS0"]`), "x86_64")
+	f.Add("duplicates.toml", []byte(`kargs = ["foo-bar=1", "foo_bar=1"]`), "x86_64")
+	f.Add("architectures.toml", []byte(`kargs = ["arm64.nopauth"]
+match-architectures = ["aarch64"]`), "aarch64")
+	f.Add("unknown.toml", []byte(`kargs = ["quiet"]
+unknown = true`), "x86_64")
+	f.Add("missing.toml", []byte(`match-architectures = ["x86_64"]`), "x86_64")
+	f.Add("quoted.toml", []byte(`kargs = ['dyndbg="file drivers/usb/* +p"']`), "x86_64")
+	f.Add("invalid.toml", []byte(`kargs = ["quiet"`), "")
+
+	f.Fuzz(func(t *testing.T, name string, contents []byte, arch string) {
+		got, err := Parse(map[string][]byte{name: contents}, arch)
+		if err != nil {
+			return
+		}
+
+		seen := make(map[string]struct{}, len(got))
+		for _, arg := range got {
+			if arg == "" {
+				t.Fatal("Parse returned an empty argument")
+			}
+			id := identity(arg)
+			if _, ok := seen[id]; ok {
+				t.Fatalf("Parse returned duplicate identity %q in %q", id, got)
+			}
+			seen[id] = struct{}{}
+		}
+	})
+}
