@@ -124,6 +124,15 @@ func CustomizeLive(image string, scripts []string) (string, error) {
 		"run", "--name", ctr,
 		"--cap-add", "sys_admin",
 		"--security-opt", "label=disable",
+		// label=disable is SELinux only. On an AppArmor host (every GitHub
+		// Ubuntu runner) podman also applies its containers-default profile,
+		// whose "deny mount" rule beats CAP_SYS_ADMIN. The sandbox flatpak
+		// starts for an app's apply_extra script then dies with
+		// "bwrap: Failed to make / slave: Permission denied", and one such
+		// app stops the whole customize (tuna-os/tunaOS#5955). Seccomp and
+		// the capability set stay as they are. Hosts without AppArmor accept
+		// the option and ignore it.
+		"--security-opt", "apparmor=unconfined",
 		// File logging, not journald: the GitHub/RunsOn runner images lack a
 		// usable systemd-journald for the container, and conmon dies with
 		// "[conmon:e]: Include journald in compilation path" otherwise

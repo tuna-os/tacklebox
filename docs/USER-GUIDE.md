@@ -69,6 +69,11 @@ and `/etc/flatpak/preinstall.d`. The baseline runs
 installer copies the live `/var/lib/flatpak` to the target, so the installed
 system gets the same set. If the install fails, the build stops.
 
+Apps with extra data unpack it in a `bwrap` sandbox during the install. For
+that, the customize container runs without podman's AppArmor profile, and the
+baseline makes `/proc/sys/user` writable for the `flatpak preinstall` command
+only. The rest of `/proc/sys` stays read-only.
+
 Flatpak needs `CAP_NET_ADMIN` to deploy on some hosts. If `bwrap` reports
 `loopback: Failed RTM_NEWADDR`, set `TBOX_CUSTOMIZE_CAPS=NET_ADMIN`. Set
 `TBOX_FLATPAK_PREINSTALL=0` to skip this step. Keep flatpaks for the live

@@ -186,6 +186,55 @@ func TestCustomizeExtraCapsReachPodmanRun(t *testing.T) {
 	}
 }
 
+// tuna-os/tunaOS#5955: label=disable covers SELinux only. On an AppArmor host
+// podman's default profile denies mount(2), so the bwrap sandbox flatpak uses
+// for apply_extra died and no overlay with Compass or Decks was published.
+// scripts/test-customize-sandbox.sh proves the behaviour on such a host. The
+// rest of the confinement must stay: seccomp, and the read-only /proc/sys that
+// keeps a customize script from changing the build host's kernel settings.
+func TestCustomizeRunLiftsOnlyAppArmor(t *testing.T) {
+	s := writeScript(t, t.TempDir(), "customize-live.sh", "echo hi\n")
+	t.Setenv("TBOX_CUSTOMIZE_COMMIT_TIMEOUT", "0")
+
+	origOut, origRun, origStreamed := runner.OutputFn, runner.RunFn, runner.RunStreamedFn
+	t.Cleanup(func() {
+		runner.OutputFn, runner.RunFn, runner.RunStreamedFn = origOut, origRun, origStreamed
+	})
+	runner.OutputFn = func(name string, args ...string) ([]byte, error) {
+		return []byte("sha256:testimageid\n"), nil
+	}
+	runner.RunFn = func(stdin io.Reader, name string, args ...string) error {
+		if len(args) > 0 && args[0] == "image" { // `image exists` → cache miss
+			return errUncached
+		}
+		return nil
+	}
+	var streamed [][]string
+	runner.RunStreamedFn = func(stdin io.Reader, name string, args ...string) error {
+		streamed = append(streamed, args)
+		return nil
+	}
+
+	if _, err := CustomizeLive("ghcr.io/example/image:latest", []string{s}); err != nil {
+		t.Fatal(err)
+	}
+	if len(streamed) == 0 {
+		t.Fatal("no streamed customize run")
+	}
+	var opts []string
+	for i, a := range streamed[0] {
+		if a == "--security-opt" {
+			opts = append(opts, streamed[0][i+1])
+		}
+		if a == "--privileged" {
+			t.Error("the customize run must not be privileged")
+		}
+	}
+	if got, want := strings.Join(opts, " "), "label=disable apparmor=unconfined"; got != want {
+		t.Fatalf("--security-opt values = %q, want %q", got, want)
+	}
+}
+
 func TestCustomizeCommitTimeoutSeconds(t *testing.T) {
 	t.Setenv("TBOX_CUSTOMIZE_COMMIT_TIMEOUT", "")
 	if got := customizeCommitTimeoutSeconds(); got != 600 {
