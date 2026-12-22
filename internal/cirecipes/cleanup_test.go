@@ -78,9 +78,13 @@ func TestClaimRefusesWhatItCannotProveItCreated(t *testing.T) {
 		t.Fatal("marker written into a directory the job did not create")
 	}
 
-	for _, bad := range []string{"/", "/mnt", "/var/tmp/", "relative/dir", e.tmp + "/work/../../etc", e.tmp + "//x"} {
-		if out, rc := e.run("ci-claim.sh", bad); rc == 0 {
+	for _, bad := range []string{"/", "/mnt", "/var/tmp", "/var/tmp/", "relative/dir", e.tmp + "/work/../../etc", e.tmp + "//x"} {
+		out, rc := e.run("ci-claim.sh", bad)
+		if rc == 0 {
 			t.Errorf("claimed unsafe path %q: %s", bad, out)
+		} else if !strings.Contains(out, "refusing to claim unsafe path") {
+			// A non-empty directory is refused too; the path itself must be the reason.
+			t.Errorf("%q refused for the wrong reason: %s", bad, out)
 		}
 	}
 	if out, rc := e.runEnv(map[string]string{"CI_OWNER": ""}, "ci-claim.sh", e.out); rc == 0 {

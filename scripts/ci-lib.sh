@@ -37,7 +37,7 @@ ci_sudo() {
 
 # ci_path_ok DIR: DIR must be a normalised absolute path at least two
 # components deep (so /, /mnt, /var and friends can never be claimed) and must
-# not be the home directory or the workspace root itself.
+# not be the shared /var/tmp, the home directory or the workspace root itself.
 ci_path_ok() {
 	local p=$1
 	[[ $p == /* ]] || return 1
@@ -47,6 +47,7 @@ ci_path_ok() {
 	p=${p%/}
 	local trimmed=${p#/}
 	[[ $trimmed == */* ]] || return 1
+	[ "$p" != /var/tmp ] || return 1
 	[ "$p" != "${HOME%/}" ] || return 1
 	[ "$p" != "${GITHUB_WORKSPACE:-}" ] || return 1
 	return 0
