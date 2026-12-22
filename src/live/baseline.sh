@@ -197,6 +197,26 @@ preinstall_declared() {
 		compgen -G "/etc/flatpak/preinstall.d/*.preinstall" >/dev/null
 }
 
+# An app with extra data (org.tunaos.compass, org.tunaos.decks) unpacks it at
+# install time: flatpak runs its apply_extra script under
+# `bwrap --unshare-user --disable-userns`, and bwrap writes
+# /proc/sys/user/max_user_namespaces for the namespace it just created. podman
+# mounts /proc/sys read-only, so bwrap stops with "cannot open
+# /proc/sys/user/max_user_namespaces: Read-only file system" and the whole
+# preinstall fails (tuna-os/tunaOS#5955). Make /proc/sys/user alone writable,
+# in a private mount namespace that ends with the command. Unmasking all of
+# /proc/sys would let any script or package scriptlet change the build host's
+# kernel settings. If the mount fails the command still runs: a set with no
+# extra data does not need it, and one that does fails with bwrap's own error.
+with_writable_user_sysctls() {
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	unshare --mount --propagation private -- bash -c '
+		mount --bind /proc/sys/user /proc/sys/user &&
+			mount -o remount,bind,rw /proc/sys/user ||
+			echo "tbox-live-baseline: WARNING: /proc/sys/user stays read-only; flatpaks with extra data will not install" >&2
+		exec "$@"' bash "$@"
+}
+
 if [[ "${TBOX_FLATPAK_PREINSTALL:-1}" != "0" ]] && command -v flatpak >/dev/null && preinstall_declared; then
 	if ! flatpak preinstall --help >/dev/null 2>&1; then
 		echo "tbox-live-baseline: WARNING: image declares preinstall.d but its flatpak ($(flatpak --version)) has no 'preinstall' command; skipping" >&2
@@ -222,12 +242,12 @@ if [[ "${TBOX_FLATPAK_PREINSTALL:-1}" != "0" ]] && command -v flatpak >/dev/null
 		# image has dbus-run-session; otherwise point it at a bus address
 		# that is explicitly absent, which stops the autolaunch attempt.
 		if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v dbus-run-session >/dev/null; then
-			dbus-run-session -- flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
+			with_writable_user_sysctls dbus-run-session -- flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
 		elif [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
 			DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent/tbox-no-session-bus" \
-				flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
+				with_writable_user_sysctls flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
 		else
-			flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
+			with_writable_user_sysctls flatpak preinstall --system -y --noninteractive || preinstall_rc=$?
 		fi
 
 		case "${machine_id_state}" in

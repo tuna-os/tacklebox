@@ -460,3 +460,30 @@ jobs:
       - name: cleanup (job-owned QEMU, mounts, images, scratch)
         if: always()
         run: just ci-cleanup
+
+  # ── Flatpak extra data inside customize-live ───────────────────────────────
+  # The runner's AppArmor rules decide whether bwrap may mount, so only a real
+  # run shows it (tuna-os/tunaOS#5955). Same runner label as tunaOS's
+  # live-overlay.yml, which this protects.
+  customize-sandbox:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'push' && needs.lint-test.outputs.heavy == 'true'
+    needs: lint-test
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: build tacklebox
+        run: go build -o tacklebox ./cmd/tacklebox
+
+      - name: this host must have AppArmor
+        run: grep -qx Y /sys/module/apparmor/parameters/enabled
+
+      - name: run an apply_extra sandbox in the customize container
+        run: sudo ./scripts/test-customize-sandbox.sh ./tacklebox

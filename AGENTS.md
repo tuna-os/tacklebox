@@ -31,6 +31,7 @@ suite on CI means a green suite locally.
 | `lint-test` | every PR | ~2 min | `gofmt`, `golangci-lint`, `go vet`, `go test`, `go build`, integration `Help` tests, every `examples/`+`fixtures/` recipe parses, shellcheck on the dracut modules |
 | `verify-smoke` | after `lint-test`, if it sets `heavy` | ≤25 min | 2-env block image → `verify` → `update` → `add`/`remove` → QEMU boot |
 | `iso-smoke` | after `lint-test`, if it sets `heavy` | ≤60 min | per-env, dedup, 6-env dedup, delta and offline-store ISOs, each QEMU-booted |
+| `customize-sandbox` | after `lint-test`, if it sets `heavy` | ≤15 min | a flatpak `apply_extra` sandbox runs inside the `customize-live` container on an AppArmor host |
 | `cross-platform-smoke` | a PR or push that changes `pkg/blockdev/**`, `justfile`, `go.mod`, `go.sum` or the workflow file; weekly (Monday 05:41 UTC) | — | darwin and Windows disk paths execute on real macOS and Windows runners |
 
 `ci.yml` also runs on a daily schedule (04:20 UTC), deliberately: base images
