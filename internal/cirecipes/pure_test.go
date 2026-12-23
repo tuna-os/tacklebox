@@ -34,11 +34,17 @@ esac
 
 // fakePreflight has the contract of tunaOS scripts/live-media-preflight.sh:
 // "not run" and exit 0 without a receipt, a named hash mismatch and exit 1 for
-// a bad blob. FAKE_PREFLIGHT=blind never hashes; =flaky fails its second run
+// a bad blob. --iso reads the ISO itself, so here it reads the trees behind the
+// fake mounts; --root reads the assembled root. FAKE_PREFLIGHT=blind never hashes; =flaky fails its second run
 // for a reason that has nothing to do with the blob.
 const fakePreflight = `#!/bin/bash
-[ "$1" = --root ] || exit 2
-if [ ! -s "$2/etc/bootc-installer/media-input.json" ]; then
+echo "preflight $*" >> "$FAKE_STATE/calls.log"
+case "$1" in
+--iso) root="$FAKE_STATE/rootfs" layout="$FAKE_STATE/iso/OCI" ;;
+--root) root="$2" layout="$2/run/initramfs/live/OCI" ;;
+*) exit 2 ;;
+esac
+if [ ! -s "$root/etc/bootc-installer/media-input.json" ]; then
 	echo "live-media-preflight: not run: no media-input.json receipt"
 	exit 0
 fi
@@ -48,7 +54,7 @@ if [ "$FAKE_PREFLIGHT" = flaky ] && [ -e "$FAKE_STATE/ran" ]; then
 fi
 touch "$FAKE_STATE/ran"
 if [ "$FAKE_PREFLIGHT" != blind ]; then
-	for b in "$2"/run/initramfs/live/OCI/blobs/sha256/*; do
+	for b in "$layout"/blobs/sha256/*; do
 		if [ "$(sha256sum "$b" | cut -d' ' -f1)" != "${b##*/}" ]; then
 			echo "fisherman: fatal: bound blob hash mismatch: sha256:${b##*/}"
 			exit 1
@@ -155,6 +161,13 @@ func TestPurePreflightVerifiesBlobsAndRejectsCorruption(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+	// The intact ISO goes through --iso, before this script mounts anything;
+	// only the corrupted check uses the root assembled here.
+	want := "preflight --iso x.iso\n"
+	if calls := e.calls(); !strings.HasPrefix(calls, want) || strings.Count(calls, "preflight --iso ") != 1 ||
+		strings.Count(calls, "preflight --root ") != 1 {
+		t.Errorf("want one --iso run first and one --root run:\n%s", calls)
 	}
 	if got := strings.Count(e.calls(), "umount "); got != 5 {
 		t.Errorf("%d mounts released, want 5:\n%s", got, e.calls())

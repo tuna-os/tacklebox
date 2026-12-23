@@ -6,20 +6,21 @@
 #
 # PREFLIGHT is tunaOS scripts/live-media-preflight.sh. It runs the fisherman
 # shipped in the live root, which hashes every embedded blob before it looks at
-# the (nonexistent) disk. The script's --iso mode reads squashfs roots only, so
-# this one assembles the live root as tbox-live does and uses --root:
+# the (nonexistent) disk.
+#
+# Two checks, both required:
+#   1. The ISO as built, through --iso, must report "every embedded blob
+#      verified". "not run" (no receipt) exits 0 in PREFLIGHT, but a pinned
+#      build must carry a receipt, so here it is a failure.
+#   2. With one byte changed in one layer blob, PREFLIGHT must fail and name
+#      that blob. The changed copy is bind-mounted over the original, so the
+#      ISO is not modified and not copied. --iso makes its own mounts and
+#      cannot see that bind, so this check uses --root on a live root assembled
+#      here as tbox-live does:
 #
 #   ISO (loop, ro) -> /LiveOS/*.rootfs.sfs (EROFS, loop, ro) -> overlay root,
 #   with the ISO read-only at /run/initramfs/live, so the layout is at
 #   /run/initramfs/live/OCI, the path in media-input.json.
-#
-# Two checks, both required:
-#   1. The ISO as built must report "every embedded blob verified". "not run"
-#      (no receipt) exits 0 in PREFLIGHT, but a pinned build must carry a
-#      receipt, so here it is a failure.
-#   2. With one byte changed in one layer blob, PREFLIGHT must fail and name
-#      that blob. The changed copy is bind-mounted over the original; the ISO
-#      is not modified and not copied.
 set -euo pipefail
 
 usage="usage: $0 <iso> <workdir> <live-media-preflight.sh>"
@@ -51,6 +52,21 @@ mnt() {
 iso="$WORK/iso" lower="$WORK/lower" root="$WORK/root"
 mkdir -p "$iso" "$lower" "$root" "$WORK/upper" "$WORK/work"
 
+# run_preflight LOG ARGS...: exit status of PREFLIGHT, output shown and kept in LOG.
+run_preflight() {
+	local log=$1 rc=0
+	shift
+	"$PREFLIGHT" "$@" >"$log" 2>&1 || rc=$?
+	cat "$log"
+	return "$rc"
+}
+
+echo ">>> preflight: the ISO as built"
+run_preflight "$WORK/good.log" --iso "$ISO" || fail "an embedded blob of $ISO did not verify"
+grep -q 'every embedded blob verified' "$WORK/good.log" ||
+	fail "nothing was verified; a pinned build must carry etc/bootc-installer/media-input.json"
+
+echo ">>> preflight: one byte changed in one layer blob"
 mnt "$iso" -t iso9660 -o loop,ro "$ISO"
 shopt -s nullglob
 images=("$iso"/LiveOS/*.rootfs.sfs)
@@ -63,20 +79,6 @@ live="$root/run/initramfs/live"
 mkdir -p "$live"
 mnt "$live" --bind "$iso"
 
-# run_preflight LOG: exit status of PREFLIGHT, output shown and kept in LOG.
-run_preflight() {
-	local rc=0
-	"$PREFLIGHT" --root "$root" >"$1" 2>&1 || rc=$?
-	cat "$1"
-	return "$rc"
-}
-
-echo ">>> preflight: the ISO as built"
-run_preflight "$WORK/good.log" || fail "an embedded blob of $ISO did not verify"
-grep -q 'every embedded blob verified' "$WORK/good.log" ||
-	fail "nothing was verified; a pinned build must carry etc/bootc-installer/media-input.json"
-
-echo ">>> preflight: one byte changed in one layer blob"
 layout="$live/OCI"
 manifest="$(jq -er '.manifests[0].digest' "$layout/index.json")"
 layer="$(jq -er '.layers | min_by(.size) | .digest' "$layout/blobs/sha256/${manifest#sha256:}")"
@@ -95,7 +97,7 @@ mnt "$layout/blobs/sha256/$hex" --bind "$bad"
 # refusal would hide the hash check.
 mount -o remount,bind,ro "$layout/blobs/sha256/$hex"
 
-if run_preflight "$WORK/bad.log"; then
+if run_preflight "$WORK/bad.log" --root "$root"; then
 	fail "accepted an ISO with a corrupted blob ($layer)"
 fi
 grep -qF "hash mismatch: $layer" "$WORK/bad.log" ||
