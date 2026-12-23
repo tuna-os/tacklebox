@@ -70,7 +70,7 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           repository: tuna-os/tunaos
-          ref: 6a973badf1d845503a17504f0a97499909d36afc
+          ref: 1d42754cb972cb986276b8bf63643c5378088344
           path: tunaos
           sparse-checkout: scripts
           persist-credentials: false
@@ -96,19 +96,22 @@ jobs:
           docker-images: true
           swap-storage: true
 
-      # No podman, no xorriso, no squashfs-tools: purebuild authors
-      # everything itself. systemd-boot-efi is the one real dependency —
+      # purebuild itself needs no podman, xorriso or squashfs-tools: it authors
+      # everything. xorriso and squashfs-tools are for the preflight's --iso
+      # mode, which requires both even for an EROFS root.
+      # systemd-boot-efi is the one real purebuild dependency —
       # EL10 images ship no systemd-bootx64.efi, so purebuild falls back to
       # the host copy exactly as production ExtractEFIBinary does, and
       # yellowfin is EL10-family. qemu/ovmf are for the boot gate, skopeo
-      # for the digest pin; the preflight mounts with the kernel's own drivers.
+      # for the digest pin.
       - name: install deps
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             systemd-boot systemd-boot-efi \
             qemu-system-x86 ovmf \
-            dracut-core skopeo jq
+            dracut-core skopeo jq \
+            xorriso squashfs-tools
 
       - name: build purebuild
         run: go build -o purebuild ./cmd/purebuild
@@ -158,8 +161,9 @@ jobs:
       - name: verify ISO format
         run: just ci-pure-verify-iso "$ISO"
 
-      # The fisherman shipped in the live root hashes every blob under /OCI,
-      # then must reject a copy with one byte changed. No `if:` and no
+      # The fisherman shipped in the live root hashes every blob under /OCI
+      # (live-media-preflight.sh --iso on the ISO as built), then must reject
+      # a copy of one blob with one byte changed. No `if:` and no
       # continue-on-error: a failure here stops the boot gate and every later
       # step that is not `if: always()`, and none of those uploads the ISO.
       - name: live media preflight (every embedded blob verifies)
