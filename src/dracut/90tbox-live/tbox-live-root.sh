@@ -34,7 +34,11 @@
 # /etc/tacklebox/x13s-adsp-required also enables the barrier. This is software
 # ordering only; it does not establish physical Type-C reset completion.
 
-command -v getarg > /dev/null 2>&1 || . /lib/dracut-lib.sh
+# Test for the file first: `.` is a POSIX special builtin, so sh exits when the
+# file is missing and never reaches the fallback below.
+if ! command -v getarg > /dev/null 2>&1 && [ -r /lib/dracut-lib.sh ]; then
+    . /lib/dracut-lib.sh
+fi
 
 # Fallback for non-dracut initrds (GNOME-OS-family / mkosi / systemd-only
 # initrds): provide getarg, die, and warn when dracut's library is absent.
@@ -42,12 +46,13 @@ command -v getarg > /dev/null 2>&1 || . /lib/dracut-lib.sh
 # path to /run/tbox-live-root.dev by the time this script runs.
 if ! command -v getarg > /dev/null 2>&1; then
     getarg() {
+        _key=${1%=} # `set --` below replaces $1; callers may pass "root="
         # shellcheck disable=SC2046  # deliberate word-splitting of /proc/cmdline
         set -- $(cat /proc/cmdline 2>/dev/null)
         for _a; do
             case "$_a" in
-                "${1}="*) printf '%s' "${_a#*=}"; return 0 ;;
-                "${1}") printf '1'; return 0 ;;
+                "${_key}="*) printf '%s' "${_a#*=}"; return 0 ;;
+                "${_key}") printf '1'; return 0 ;;
             esac
         done
         return 1

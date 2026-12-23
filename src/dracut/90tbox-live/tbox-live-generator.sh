@@ -18,7 +18,11 @@
 # After=dracut-initqueue.service: the overlay's lowerdir/upperdir live
 # under /run and only exist once tbox-live-root has run there.
 
-command -v getarg > /dev/null || . /lib/dracut-lib.sh
+# Test for the file first: `.` is a POSIX special builtin, so sh exits when the
+# file is missing and never reaches the fallback below.
+if ! command -v getarg > /dev/null 2>&1 && [ -r /lib/dracut-lib.sh ]; then
+    . /lib/dracut-lib.sh
+fi
 
 # Fallback for non-dracut initrds (GNOME-OS-family / mkosi / systemd-only
 # initrds): read the kernel command line directly when dracut's getarg is
@@ -27,12 +31,13 @@ command -v getarg > /dev/null || . /lib/dracut-lib.sh
 # nowhere to mount /sysroot and the boot hangs (tacklebox#180 attempt 1).
 if ! command -v getarg > /dev/null 2>&1; then
     getarg() {
+        _key=${1%=} # `set --` below replaces $1; callers may pass "root="
         # shellcheck disable=SC2046  # deliberate word-splitting of /proc/cmdline
         set -- $(cat /proc/cmdline 2>/dev/null)
         for _a; do
             case "$_a" in
-                "${1}="*) printf '%s' "${_a#*=}"; return 0 ;;
-                "${1}") printf '1'; return 0 ;;
+                "${_key}="*) printf '%s' "${_a#*=}"; return 0 ;;
+                "${_key}") printf '1'; return 0 ;;
             esac
         done
         return 1
