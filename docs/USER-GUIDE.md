@@ -248,6 +248,10 @@ media. The live environment then installs **without any network pull**
 image from the embedded store. This is the reliable path: guest
 networking under virtualization is not dependable for multi-GB pulls.
 
+Before it packs a separate (overlay) store, the build reads every payload back
+and checks its layers. A mismatch fails the build and names the payload. See
+[what the check covers](offline-multi-image-handoff.md#verification-of-the-overlay-store-at-build-time).
+
 ## 6. Day-2: update / add / remove
 
 These host-side commands mutate an existing **block device or raw disk image**

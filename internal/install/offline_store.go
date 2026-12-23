@@ -66,6 +66,7 @@ func BuildOfflineStore(images []string, stagingRoot, dstSquashfs string, pruneSo
 // live installer, independent of whether the builder used localhost/ images.
 // compression is the recipe's compression setting; the store squashfs uses
 // the same mksquashfs parameters as the environment squashfs images.
+// Every payload's layers are checked in the staged store before it is packed.
 func BuildOfflineStorePayloads(payloads []OfflinePayload, stagingRoot, dstSquashfs, compression string, prune bool) error {
 	if len(payloads) == 0 {
 		return nil
@@ -134,6 +135,14 @@ func BuildOfflineStorePayloads(payloads []OfflinePayload, stagingRoot, dstSquash
 	mksquashfsPath, err := exec.LookPath("mksquashfs")
 	if err != nil {
 		return fmt.Errorf("mksquashfs not found in PATH: %w", err)
+	}
+
+	// Last look at the layers while they are still plain files: nothing after
+	// this point hashes them again.
+	for _, payload := range payloads {
+		if err := verifyOfflineStorePayload(payload.Ref, storeRoot, storeRunRoot); err != nil {
+			return err
+		}
 	}
 
 	level, block := squashParams(compression)
@@ -389,13 +398,9 @@ func copyLocalImageToOfflineStoreAs(source, ref, storeRoot, storeRunRoot string)
 		return fmt.Errorf("offline payload source %s is not present in the builder podman store; pre-pull it before ISO assembly: %w", source, err)
 	}
 
-	timeoutSeconds := 1800
-	if raw := os.Getenv("TACKLEBOX_OFFLINE_COPY_TIMEOUT"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed <= 0 {
-			return fmt.Errorf("invalid TACKLEBOX_OFFLINE_COPY_TIMEOUT %q", raw)
-		}
-		timeoutSeconds = parsed
+	timeoutSeconds, err := offlineCopyTimeout()
+	if err != nil {
+		return err
 	}
 
 	storeName := offlineStoreName(ref)
@@ -418,6 +423,44 @@ func copyLocalImageToOfflineStoreAs(source, ref, storeRoot, storeRunRoot string)
 	}
 	if err := RunUnshare(script); err != nil {
 		return fmt.Errorf("copy %s into offline store from local containers-storage: %w", source, err)
+	}
+	return nil
+}
+
+// offlineCopyTimeout is the limit in seconds for one skopeo copy into or out
+// of the offline store.
+func offlineCopyTimeout() (int, error) {
+	raw := os.Getenv("TACKLEBOX_OFFLINE_COPY_TIMEOUT")
+	if raw == "" {
+		return 1800, nil
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed <= 0 {
+		return 0, fmt.Errorf("invalid TACKLEBOX_OFFLINE_COPY_TIMEOUT %q", raw)
+	}
+	return parsed, nil
+}
+
+// verifyOfflineStorePayload re-reads the image ref from the staged store and
+// fails if a layer no longer matches the digest the store records for it.
+//
+// skopeo hashes every blob it copies, so a copy to a discarded archive reads
+// and checks all layers without a second copy of the image on disk. A plain
+// `skopeo inspect` reads only the manifest and config.
+func verifyOfflineStorePayload(ref, storeRoot, storeRunRoot string) error {
+	timeoutSeconds, err := offlineCopyTimeout()
+	if err != nil {
+		return err
+	}
+	fmt.Printf(">>> [offline-store] verifying layers of %s in embedded store\n", ref)
+	script := fmt.Sprintf(
+		"timeout %d skopeo copy --remove-signatures %s %s",
+		timeoutSeconds,
+		shellEsc(fmt.Sprintf("containers-storage:[overlay@%s+%s]%s", storeRoot, storeRunRoot, ref)),
+		shellEsc("docker-archive:/dev/null"),
+	)
+	if err := RunUnshare(script); err != nil {
+		return fmt.Errorf("verify offline payload %s in the staged store: %w", ref, err)
 	}
 	return nil
 }

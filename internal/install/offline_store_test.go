@@ -664,3 +664,78 @@ func TestCopyLocalImageToOfflineStoreDigestRefStoredUnderTag(t *testing.T) {
 		t.Fatalf("calls mismatch\n got: %#v\nwant: %#v", calls, want)
 	}
 }
+
+// The layers of every payload are re-read from the staged graphroot, under
+// the ref the installer uses, after all copies and before the store is
+// packed (tuna-os/tacklebox#602).
+func TestBuildOfflineStorePayloads_VerifiesEachPayloadBeforePacking(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("SUDO_USER", "")
+	t.Setenv("TACKLEBOX_OFFLINE_COPY_TIMEOUT", "42")
+	withFakeMksquashfs(t)
+	rec := stubRunner(t)
+
+	payloads := []OfflinePayload{
+		{Source: "localhost/app:dev", Ref: "ghcr.io/tuna-os/app:stable"},
+		{Source: "localhost/base:dev", Ref: "ghcr.io/tuna-os/base@sha256:" + strings.Repeat("a", 64)},
+	}
+	if err := BuildOfflineStorePayloads(payloads, filepath.Join(tmp, "staging"),
+		filepath.Join(tmp, "out.squashfs"), "", false); err != nil {
+		t.Fatalf("BuildOfflineStorePayloads: %v", err)
+	}
+
+	// Two copies, two checks, one mksquashfs, in that order.
+	if len(rec.scripts) != 5 {
+		t.Fatalf("got %d scripts, want 5: %q", len(rec.scripts), rec.scripts)
+	}
+	storeRoot := filepath.Join(tmp, "staging", "tbox-offline-store")
+	for i, p := range payloads {
+		got := rec.scripts[2+i]
+		if !strings.HasPrefix(got, "timeout 42 skopeo copy --remove-signatures 'containers-storage:[overlay@"+storeRoot+"+") ||
+			!strings.HasSuffix(got, "]"+p.Ref+"' 'docker-archive:/dev/null'") {
+			t.Errorf("script %d does not read %s back from the store: %q", 2+i, p.Ref, got)
+		}
+	}
+	if !strings.Contains(rec.scripts[4], "mksquashfs") {
+		t.Errorf("last script is not mksquashfs: %q", rec.scripts[4])
+	}
+}
+
+func TestBuildOfflineStorePayloads_FailedVerifyPacksNothing(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("SUDO_USER", "")
+	t.Setenv("TACKLEBOX_OFFLINE_COPY_TIMEOUT", "")
+	withFakeMksquashfs(t)
+	rec := stubRunner(t)
+
+	const badRef = "ghcr.io/tuna-os/base:stable"
+	record := runner.RunFn
+	runner.RunFn = func(in io.Reader, name string, args ...string) error {
+		if err := record(in, name, args...); err != nil {
+			return err
+		}
+		if script := args[len(args)-1]; strings.Contains(script, badRef+"' 'docker-archive:/dev/null'") {
+			return fmt.Errorf("Digest did not match")
+		}
+		return nil
+	}
+
+	dst := filepath.Join(tmp, "out.squashfs")
+	err := BuildOfflineStorePayloads([]OfflinePayload{
+		{Source: "localhost/app:dev", Ref: "ghcr.io/tuna-os/app:stable"},
+		{Source: "localhost/base:dev", Ref: badRef},
+	}, filepath.Join(tmp, "staging"), dst, "", false)
+	if err == nil || !strings.Contains(err.Error(), badRef) || !strings.Contains(err.Error(), "Digest did not match") {
+		t.Fatalf("error = %v, want one that names %s and the cause", err, badRef)
+	}
+	for _, s := range rec.scripts {
+		if strings.Contains(s, "mksquashfs") {
+			t.Errorf("store was packed after a failed check: %q", s)
+		}
+	}
+	for _, c := range rec.calls {
+		if len(c) > 1 && c[0] == "sudo" && c[1] == "mv" {
+			t.Errorf("squashfs was published after a failed check: %q", c)
+		}
+	}
+}
