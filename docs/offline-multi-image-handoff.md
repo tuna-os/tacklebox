@@ -89,6 +89,37 @@ audit leaves the combined/delta VFS handoff unproven. The squash operation on VF
 also changes image identity. Record the new manifest; do not claim that the original
 digest survived. Test these paths separately before you list them as supported.
 
+## Verification of the overlay store at build time
+
+Decision for [#602](https://github.com/tuna-os/tacklebox/issues/602):
+`tacklebox build` verifies the layers of the overlay store before it packs
+`LiveOS/store.squashfs.img` (or the block-media equivalent). After all copies,
+`BuildOfflineStorePayloads` reads each payload back from the staged graphroot
+with `skopeo copy` to a discarded archive. skopeo hashes each layer and compares
+it with the digest recorded in the store. On a mismatch the build fails, names
+the payload `ref`, and packs no store.
+
+The options not taken now:
+
+- **A MediaInput v1 receipt in the `containersStoragePath` form.** Fisherman's
+  strict store check compares the image digest but does not hash layer contents.
+  The receipt also changes how Fisherman picks its source on these ISOs, so it
+  needs an install test. It can follow as a separate change.
+- **An embedded OCI layout, as `purebuild` does.** It gives a full blob hash,
+  but makes the ISO larger.
+
+Limits of the check:
+
+- It covers the staged store before packing. It does not cover the squashfs,
+  the finished ISO, or later corruption of the media.
+- It proves that the layers match the store's own records. It does not prove
+  that a tag points to the intended image, and it is not a signature check.
+- It writes no `media-input.json`, so the tunaOS live media preflight still
+  reports `not run` on these ISOs.
+- It does not cover the VFS store of composefs builds.
+- It reads every payload once more, which adds build time. Each read has the
+  same limit as a copy (`TACKLEBOX_OFFLINE_COPY_TIMEOUT`, default 1800 seconds).
+
 ## Disposable runtime evaluation
 
 Use a Linux media-build host with the tools in [the requirements](../README.md#-requirements),
