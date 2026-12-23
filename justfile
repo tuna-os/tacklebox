@@ -572,6 +572,14 @@ ci-pure-verify-iso iso:
     [ "$magic" = "CD001" ] || { echo "::error::no CD001 at sector 16, got '${magic}'"; exit 1; }
     echo ">>> ${ISO} ${size} bytes, CD001 present"
 
+# BuildRequest v1 that pins the image's current linux/amd64 platform manifest
+ci-pure-request image out:
+    scripts/ci-pure-request.sh "{{image}}" "{{out}}"
+
+# Every embedded blob verifies, and a corrupted one does not (needs root mounts)
+ci-pure-preflight iso workdir preflight:
+    sudo scripts/ci-pure-preflight.sh "{{iso}}" "{{workdir}}" "{{preflight}}"
+
 # ── cross-platform-smoke (macOS) ─────────────────────────────────────────────
 
 # hdiutil create + attach a virtual disk; the image is detached and removed on

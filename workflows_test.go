@@ -146,3 +146,68 @@ func TestImagePublishStepsRunOnMainOrReleaseTagOnly(t *testing.T) {
 		t.Errorf("image publish step can run on a ref other than main or a release tag: %s", f)
 	}
 }
+
+// TestPureIsoPreflightGatesBootAndUpload keeps the blob check in front of the
+// boot gate in pure-iso.yml, and keeps any step that still runs after a failure
+// from uploading the ISO.
+func TestPureIsoPreflightGatesBootAndUpload(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(".github", "workflows", "pure-iso.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type step struct {
+		Name     string         `yaml:"name"`
+		Uses     string         `yaml:"uses"`
+		If       string         `yaml:"if"`
+		Run      string         `yaml:"run"`
+		With     map[string]any `yaml:"with"`
+		Continue any            `yaml:"continue-on-error"`
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []step `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	steps := wf.Jobs["pure-iso"].Steps
+	find := func(what string, match func(step) bool) int {
+		for i, s := range steps {
+			if match(s) {
+				return i
+			}
+		}
+		t.Fatalf("pure-iso.yml has no step for: %s", what)
+		return -1
+	}
+	runs := func(cmd string) func(step) bool {
+		return func(s step) bool { return strings.Contains(s.Run, cmd) }
+	}
+	tunaos := find("tunaos checkout", func(s step) bool { return s.With["repository"] == "tuna-os/tunaos" })
+	if ref, _ := steps[tunaos].With["ref"].(string); !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(ref) {
+		t.Errorf("tunaos checkout ref %q is not a full commit SHA", ref)
+	}
+	request := find("pinned BuildRequest", runs("ci-pure-request"))
+	build := find("purebuild --request", runs("--request"))
+	preflight := find("live media preflight", runs("ci-pure-preflight"))
+	boot := find("live boot gate", runs("test-live-boot.sh"))
+	if request >= build || build >= preflight || tunaos >= preflight || preflight >= boot {
+		t.Errorf("step order: request %d, build %d, tunaos checkout %d, preflight %d, boot %d", request, build, tunaos, preflight, boot)
+	}
+	if s := steps[preflight]; s.If != "" || s.Continue != nil {
+		t.Errorf("preflight must always run and must gate the job: if %q, continue-on-error %v", s.If, s.Continue)
+	}
+	for i, s := range steps {
+		if !strings.HasPrefix(s.Uses, "actions/upload-artifact@") {
+			continue
+		}
+		path, _ := s.With["path"].(string)
+		if path == "qemu-live-boot.log" {
+			continue
+		}
+		if i < preflight || s.If != "" {
+			t.Errorf("step %q uploads %q even when the preflight fails", s.Name, path)
+		}
+	}
+}

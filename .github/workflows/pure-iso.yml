@@ -65,6 +65,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # Only for scripts/live-media-preflight.sh and the .pin file beside it.
+      - name: check out the tunaOS live media preflight
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: tuna-os/tunaos
+          ref: 6a973badf1d845503a17504f0a97499909d36afc
+          path: tunaos
+          sparse-checkout: scripts
+          persist-credentials: false
+
       - uses: extractions/setup-just@v4.0.0  # zizmor: ignore[unpinned-tools] installs the latest just release, as before; a pinned version would have no updater
 
       - uses: actions/setup-go@v7.1.0
@@ -90,14 +100,15 @@ jobs:
       # everything itself. systemd-boot-efi is the one real dependency —
       # EL10 images ship no systemd-bootx64.efi, so purebuild falls back to
       # the host copy exactly as production ExtractEFIBinary does, and
-      # yellowfin is EL10-family. qemu/ovmf are for the boot gate.
+      # yellowfin is EL10-family. qemu/ovmf are for the boot gate, skopeo
+      # for the digest pin; the preflight mounts with the kernel's own drivers.
       - name: install deps
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             systemd-boot systemd-boot-efi \
             qemu-system-x86 ovmf \
-            dracut-core
+            dracut-core skopeo jq
 
       - name: build purebuild
         run: go build -o purebuild ./cmd/purebuild
@@ -112,12 +123,17 @@ jobs:
           # only directories this job claimed.
           just ci-claim "${PWD}/out" "${RUNNER_TEMP}/pure-scratch"
 
+      # The pin makes purebuild embed the verified OCI layout at /OCI and the
+      # media-input.json receipt. Without it there is nothing to preflight.
+      - name: pin the platform manifest digest
+        run: just ci-pure-request "$IMAGE" "${RUNNER_TEMP}/pure-scratch/request.json"
+
       - name: build ISO (pure-Go, auto tbox initrd overlay)
         env:
           SELINUX_PERMISSIVE: ${{ inputs.selinux_permissive && '1' || '' }}
         run: |
           ./purebuild \
-            --image "$IMAGE" \
+            --request "${RUNNER_TEMP}/pure-scratch/request.json" \
             --out "$ISO" \
             --label "$(echo "${SLUG}" | tr 'a-z-' 'A-Z_' | cut -c1-32)" \
             --workdir "${RUNNER_TEMP}/pure-scratch/purebuild" \
@@ -141,6 +157,15 @@ jobs:
       # proof only. The boot gate below is the proof that matters.
       - name: verify ISO format
         run: just ci-pure-verify-iso "$ISO"
+
+      # The fisherman shipped in the live root hashes every blob under /OCI,
+      # then must reject a copy with one byte changed. No `if:` and no
+      # continue-on-error: a failure here stops the boot gate and every later
+      # step that is not `if: always()`, and none of those uploads the ISO.
+      - name: live media preflight (every embedded blob verifies)
+        run: |
+          just ci-pure-preflight "$ISO" "${RUNNER_TEMP}/pure-scratch/preflight" \
+            "${PWD}/tunaos/scripts/live-media-preflight.sh"
 
       # The link this workflow is really for. tacklebox#166: the embedded
       # initrd overlay has never been booted, only unit-tested. Anything
