@@ -21,12 +21,12 @@ module, but there's no story for:
 - Migration if the recipe's env list changes between builds.
 
 ### Multi-env ISO: ARM64 support
-Partially there: `install.ExtractEFIBinary` (`live.go:283`) already probes
-for both `systemd-bootx64.efi` → `BOOTX64.EFI` and `systemd-bootaa64.efi`
-→ `BOOTAA64.EFI`. Remaining gaps:
-- The ISO9660-root EFI fallback is hardcoded to `BOOTX64.EFI` (`iso.go`);
-  needs to use the arch-appropriate basename.
-- aarch64 sd-boot path selection end-to-end through the ISO assembly.
+Partially there: `resolveSdBoot` (`internal/install/bootchain.go`) picks
+`systemd-bootx64.efi` → `BOOTX64.EFI` or `systemd-bootaa64.efi` →
+`BOOTAA64.EFI` to match the image's architecture, and `stageSystemdBoot`
+(`internal/target/iso.go`) uses the same name for the ISO9660-root EFI
+fallback. Remaining gaps:
+- Testing aarch64 sd-boot path selection end-to-end through the ISO assembly.
 - OVMF (aarch64) for QEMU smoke testing in CI.
 Needs an ARM test environment to validate.
 
