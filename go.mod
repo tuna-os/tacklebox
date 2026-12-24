@@ -7,7 +7,7 @@ require (
 	github.com/diskfs/go-diskfs v1.9.6
 	github.com/klauspost/compress v1.21.0
 	github.com/secure-systems-lab/go-securesystemslib v0.11.1
-	github.com/sigstore/protobuf-specs v0.5.3-0.20261214072624-7b8eb99c5bab
+	github.com/sigstore/protobuf-specs v0.5.3-0.20261223205345-fd8255b00789
 	github.com/sigstore/sigstore-go v1.4.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
