@@ -261,6 +261,7 @@ func applyLayerFiltered(root *Node, r io.Reader, mediaType string, store BlobSto
 		tr = tar.NewReader(r)
 	}
 
+	added := layerNodes{}
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -269,7 +270,7 @@ func applyLayerFiltered(root *Node, r io.Reader, mediaType string, store BlobSto
 		if err != nil {
 			return err
 		}
-		if err := applyEntry(root, hdr, tr, store, skip); err != nil {
+		if err := applyEntry(root, hdr, tr, store, skip, added); err != nil {
 			return fmt.Errorf("%s: %w", hdr.Name, err)
 		}
 	}
@@ -313,7 +314,41 @@ func dirOf(root *Node, parts []string) (*Node, string) {
 	return n, parts[len(parts)-1]
 }
 
-func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, skip func(string) bool) error {
+// layerNodes is the set of nodes the current layer has provided so far,
+// including the parent directories of its entries. Whiteouts hide only content
+// of lower layers, and the marker may come anywhere in the tar.
+type layerNodes map[*Node]struct{}
+
+// add records the node at parts and every directory above it.
+func (l layerNodes) add(root *Node, parts []string) {
+	n := root
+	for _, p := range parts {
+		n = n.Children[p]
+		l[n] = struct{}{}
+	}
+}
+
+// hideLower removes the lower-layer content of dir's child name: all of it, or
+// only what lies below it when this layer provides the child itself.
+func (l layerNodes) hideLower(dir *Node, name string) {
+	child, ok := dir.Children[name]
+	if !ok {
+		return
+	}
+	if _, ok := l[child]; !ok {
+		delete(dir.Children, name)
+		return
+	}
+	l.hideLowerChildren(child)
+}
+
+func (l layerNodes) hideLowerChildren(dir *Node) {
+	for name := range dir.Children {
+		l.hideLower(dir, name)
+	}
+}
+
+func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, skip func(string) bool, added layerNodes) error {
 	if skip != nil && hdr.Typeflag == tar.TypeReg && skip(strings.Trim(hdr.Name, "/")) {
 		_, err := io.Copy(io.Discard, body)
 		return err
@@ -329,11 +364,11 @@ func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, sk
 	parent, name := dirOf(root, parts)
 
 	if name == ".wh..wh..opq" {
-		parent.Children = map[string]*Node{}
+		added.hideLowerChildren(parent)
 		return nil
 	}
 	if strings.HasPrefix(name, ".wh.") {
-		delete(parent.Children, strings.TrimPrefix(name, ".wh."))
+		added.hideLower(parent, strings.TrimPrefix(name, ".wh."))
 		return nil
 	}
 
@@ -356,6 +391,7 @@ func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, sk
 			if node.Xattrs != nil {
 				existing.Xattrs = node.Xattrs
 			}
+			added.add(root, parts)
 			return nil
 		}
 		node.Type = TypeDir
@@ -386,6 +422,7 @@ func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, sk
 		return nil // pax headers etc. — already consumed by archive/tar
 	}
 	parent.Children[name] = node
+	added.add(root, parts)
 	return nil
 }
 
