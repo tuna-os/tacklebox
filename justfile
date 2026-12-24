@@ -12,6 +12,11 @@ build:
 test:
     go test ./...
 
+# Fuzz the OCI layer unpacker for a bounded time. The minimizer is limited
+# because its default of 60s per input would use up most of a short run.
+fuzz time="30s":
+    go test ./internal/oci -run '^$' -fuzz '^FuzzApplyTar$' -fuzztime {{time}} -fuzzminimizetime 100x
+
 # Format Go source files
 fmt:
     gofmt -w cmd internal

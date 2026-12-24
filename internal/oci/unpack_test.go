@@ -22,7 +22,7 @@ type tarEntry struct {
 	body []byte
 }
 
-func zstdLayer(t *testing.T, entries []tarEntry) []byte {
+func tarLayer(t testing.TB, entries []tarEntry) []byte {
 	t.Helper()
 	var raw bytes.Buffer
 	tw := tar.NewWriter(&raw)
@@ -42,9 +42,14 @@ func zstdLayer(t *testing.T, entries []tarEntry) []byte {
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return raw.Bytes()
+}
+
+func zstdLayer(t testing.TB, entries []tarEntry) []byte {
+	t.Helper()
 	var out bytes.Buffer
 	zw, _ := zstd.NewWriter(&out)
-	if _, err := zw.Write(raw.Bytes()); err != nil {
+	if _, err := zw.Write(tarLayer(t, entries)); err != nil {
 		t.Fatal(err)
 	}
 	if err := zw.Close(); err != nil {
@@ -97,8 +102,10 @@ func fakeRegistry(t *testing.T, layers [][]byte) (*httptest.Server, *Manifest) {
 	return httptest.NewServer(mux), m
 }
 
-func TestUnpackOverlaySemantics(t *testing.T) {
-	l1 := zstdLayer(t, []tarEntry{
+// overlayLower and overlayUpper are two layers that between them use every
+// overlay feature: replacement, whiteout, opaque marker, links and devices.
+func overlayLower() []tarEntry {
+	return []tarEntry{
 		{hdr: tar.Header{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0o755}},
 		{hdr: tar.Header{Name: "etc/replaced.txt", Typeflag: tar.TypeReg}, body: []byte("old\n")},
 		{hdr: tar.Header{Name: "etc/stays.txt", Typeflag: tar.TypeReg, Uid: 42, Gid: 43}, body: []byte("stay\n")},
@@ -108,13 +115,20 @@ func TestUnpackOverlaySemantics(t *testing.T) {
 		{hdr: tar.Header{Name: "gone/junk.txt", Typeflag: tar.TypeReg}, body: []byte("junk\n")},
 		{hdr: tar.Header{Name: "opq/lower.txt", Typeflag: tar.TypeReg}, body: []byte("lower\n")},
 		{hdr: tar.Header{Name: "dev/null", Typeflag: tar.TypeChar, Devmajor: 1, Devminor: 3}},
-	})
-	l2 := zstdLayer(t, []tarEntry{
+	}
+}
+
+func overlayUpper() []tarEntry {
+	return []tarEntry{
 		{hdr: tar.Header{Name: "etc/replaced.txt", Typeflag: tar.TypeReg}, body: []byte("new\n")},
 		{hdr: tar.Header{Name: ".wh.gone", Typeflag: tar.TypeReg}},
 		{hdr: tar.Header{Name: "opq/.wh..wh..opq", Typeflag: tar.TypeReg}},
 		{hdr: tar.Header{Name: "opq/keep.txt", Typeflag: tar.TypeReg}, body: []byte("kept\n")},
-	})
+	}
+}
+
+func TestUnpackOverlaySemantics(t *testing.T) {
+	l1, l2 := zstdLayer(t, overlayLower()), zstdLayer(t, overlayUpper())
 
 	srv, m := fakeRegistry(t, [][]byte{l1, l2})
 	defer srv.Close()
