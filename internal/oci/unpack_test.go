@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
@@ -178,6 +179,79 @@ func TestUnpackOverlaySemantics(t *testing.T) {
 	}
 	if len(order) != 12 {
 		t.Errorf("walk visited %d nodes: %v", len(order), order)
+	}
+}
+
+// TestWhiteoutOrderWithinLayer pins the OCI rule that whiteouts hide only
+// lower-layer content: entries of the marker's own layer survive wherever the
+// marker sits in the tar, while lower content under a kept directory goes.
+func TestWhiteoutOrderWithinLayer(t *testing.T) {
+	dir := func(name string) tarEntry {
+		return tarEntry{hdr: tar.Header{Name: name, Typeflag: tar.TypeDir, Mode: 0o755}}
+	}
+	file := func(name string) tarEntry {
+		return tarEntry{hdr: tar.Header{Name: name, Typeflag: tar.TypeReg}, body: []byte("x")}
+	}
+	lower := []tarEntry{
+		dir("a/"), file("a/lower"), dir("a/sub/"), file("a/sub/lower"),
+		dir("a/implied/"), file("a/implied/lower"), file("other"),
+	}
+	for _, tc := range []struct {
+		name  string
+		lower []tarEntry
+		layer []tarEntry
+		want  []string
+	}{
+		{
+			name:  "opaque after sibling in a single layer",
+			layer: []tarEntry{dir("a/"), file("a/b"), file("a/.wh..wh..opq")},
+			want:  []string{"a", "a/b"},
+		},
+		{
+			name:  "opaque after siblings and nested directories",
+			lower: lower,
+			layer: []tarEntry{
+				dir("a/"), file("a/b"), dir("a/sub/"), file("a/sub/new"),
+				file("a/implied/new"), file("a/.wh..wh..opq"),
+			},
+			want: []string{"a", "a/b", "a/implied", "a/implied/new", "a/sub", "a/sub/new", "other"},
+		},
+		{
+			name:  "opaque between siblings",
+			lower: lower,
+			layer: []tarEntry{file("a/b"), file("a/.wh..wh..opq"), file("a/c")},
+			want:  []string{"a", "a/b", "a/c", "other"},
+		},
+		{
+			name:  "named whiteout after a same-layer file",
+			lower: lower,
+			layer: []tarEntry{file("a/lower"), file("a/.wh.lower"), file("a/.wh.sub"), file("a/.wh.implied")},
+			want:  []string{"a", "a/lower", "other"},
+		},
+		{
+			name:  "named whiteout after a same-layer directory",
+			lower: lower,
+			layer: []tarEntry{dir("a/"), file("a/b"), file(".wh.a")},
+			want:  []string{"a", "a/b", "other"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := &Node{Type: TypeDir, Mode: 0o755, Children: map[string]*Node{}}
+			store := &MemStore{}
+			for _, entries := range [][]tarEntry{tc.lower, tc.layer} {
+				layer := bytes.NewReader(zstdLayer(t, entries))
+				if err := applyLayer(root, layer, "application/vnd.oci.image.layer.v1.tar+zstd", store); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var got []string
+			if err := root.Walk(func(p string, _ *Node) error { got = append(got, p); return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("tree = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
