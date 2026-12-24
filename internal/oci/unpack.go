@@ -220,6 +220,10 @@ func (c *Client) UnpackOnto(root *Node, ref Ref, m *Manifest, store BlobStore, s
 	return nil
 }
 
+// layerReadBuffer is the size of the read buffer in front of the decompressor.
+// It is a variable only so FuzzApplyTar can lower it.
+var layerReadBuffer = 4 << 20
+
 // SkipBodies, when set on a Client, drops the file bodies (and nodes)
 // of matching paths during Unpack — boot-irrelevant junk (tmp/, caches)
 // never hits the blob store. The path is slash-separated, no leading /.
@@ -233,7 +237,7 @@ func applyLayerFiltered(root *Node, r io.Reader, mediaType string, store BlobSto
 	// gzip issue small reads — unbuffered, a single layer costs hundreds
 	// of thousands of event-loop hops and looks hung. Native path benefits
 	// mildly too.
-	r = bufio.NewReaderSize(r, 4<<20)
+	r = bufio.NewReaderSize(r, layerReadBuffer)
 	decoded := r
 	var tr *tar.Reader
 	switch {
