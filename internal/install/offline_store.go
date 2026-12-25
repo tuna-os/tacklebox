@@ -444,20 +444,30 @@ func offlineCopyTimeout() (int, error) {
 // verifyOfflineStorePayload re-reads the image ref from the staged store and
 // fails if a layer no longer matches the digest the store records for it.
 //
-// skopeo hashes every blob it copies, so a copy to a discarded archive reads
-// and checks all layers without a second copy of the image on disk. A plain
-// `skopeo inspect` reads only the manifest and config.
+// skopeo hashes every blob it copies, so a copy to a scratch directory reads
+// and checks all layers. The dir: destination keeps the OCI manifest; a
+// docker-archive: one needs a Docker manifest, which cannot describe zstd
+// layers (tuna-os/tacklebox#624). The scratch copy sits next to the store,
+// compressed to limit the disk it needs, and is removed before returning.
 func verifyOfflineStorePayload(ref, storeRoot, storeRunRoot string) error {
 	timeoutSeconds, err := offlineCopyTimeout()
 	if err != nil {
 		return err
 	}
+	scratch, err := os.MkdirTemp(filepath.Dir(storeRoot), "tbox-verify-")
+	if err != nil {
+		return fmt.Errorf("create offline verify dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(scratch) }()
+	if err := privateBuildDir(scratch); err != nil {
+		return fmt.Errorf("chmod %s: %w", scratch, err)
+	}
 	fmt.Printf(">>> [offline-store] verifying layers of %s in embedded store\n", ref)
 	script := fmt.Sprintf(
-		"timeout %d skopeo copy --remove-signatures %s %s",
+		"timeout %d skopeo copy --remove-signatures --dest-compress --dest-compress-format zstd %s %s",
 		timeoutSeconds,
 		shellEsc(fmt.Sprintf("containers-storage:[overlay@%s+%s]%s", storeRoot, storeRunRoot, ref)),
-		shellEsc("docker-archive:/dev/null"),
+		shellEsc("dir:"+scratch),
 	)
 	if err := RunUnshare(script); err != nil {
 		return fmt.Errorf("verify offline payload %s in the staged store: %w", ref, err)
