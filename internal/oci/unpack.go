@@ -161,17 +161,17 @@ func (p *layerPipeline) next() (io.ReadCloser, error) {
 	return f.body, nil
 }
 
-// close drains and closes any bodies fetched but never consumed — on an error
-// path the in-flight window would otherwise leak connections.
+// close closes every body fetched or still being fetched but never consumed —
+// on an error path the in-flight window would otherwise leak connections. It
+// does not wait for slow fetches: each outstanding slot is drained by its own
+// goroutine. Draining advances cur, so calling close again does nothing.
 func (p *layerPipeline) close() {
-	for i := p.cur; i < p.started; i++ {
-		select {
-		case f := <-p.slots[i]:
-			if f.body != nil {
+	for ; p.cur < p.started; p.cur++ {
+		go func(slot <-chan fetchedLayer) {
+			if f := <-slot; f.body != nil {
 				f.body.Close()
 			}
-		default:
-		}
+		}(p.slots[p.cur])
 	}
 }
 
