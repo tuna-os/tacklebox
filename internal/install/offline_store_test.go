@@ -691,7 +691,7 @@ func TestBuildOfflineStorePayloads_VerifiesEachPayloadBeforePacking(t *testing.T
 	storeRoot := filepath.Join(tmp, "staging", "tbox-offline-store")
 	for i, p := range payloads {
 		got := rec.scripts[2+i]
-		if !strings.HasPrefix(got, "timeout 42 skopeo copy --remove-signatures --dest-compress --dest-compress-format zstd 'containers-storage:[overlay@"+storeRoot+"+") ||
+		if !strings.HasPrefix(got, "timeout 42 skopeo copy --remove-signatures --dest-compress 'containers-storage:[overlay@"+storeRoot+"+") ||
 			!strings.Contains(got, "]"+p.Ref+"' 'dir:"+filepath.Join(tmp, "staging", "tbox-verify-")) {
 			t.Errorf("script %d does not read %s back from the store: %q", 2+i, p.Ref, got)
 		}
