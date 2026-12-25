@@ -691,8 +691,8 @@ func TestBuildOfflineStorePayloads_VerifiesEachPayloadBeforePacking(t *testing.T
 	storeRoot := filepath.Join(tmp, "staging", "tbox-offline-store")
 	for i, p := range payloads {
 		got := rec.scripts[2+i]
-		if !strings.HasPrefix(got, "timeout 42 skopeo copy --remove-signatures 'containers-storage:[overlay@"+storeRoot+"+") ||
-			!strings.HasSuffix(got, "]"+p.Ref+"' 'docker-archive:/dev/null'") {
+		if !strings.HasPrefix(got, "timeout 42 skopeo copy --remove-signatures --dest-compress 'containers-storage:[overlay@"+storeRoot+"+") ||
+			!strings.Contains(got, "]"+p.Ref+"' 'dir:"+filepath.Join(tmp, "staging", "tbox-verify-")) {
 			t.Errorf("script %d does not read %s back from the store: %q", 2+i, p.Ref, got)
 		}
 	}
@@ -714,7 +714,7 @@ func TestBuildOfflineStorePayloads_FailedVerifyPacksNothing(t *testing.T) {
 		if err := record(in, name, args...); err != nil {
 			return err
 		}
-		if script := args[len(args)-1]; strings.Contains(script, badRef+"' 'docker-archive:/dev/null'") {
+		if script := args[len(args)-1]; strings.Contains(script, badRef+"' 'dir:") {
 			return fmt.Errorf("Digest did not match")
 		}
 		return nil
