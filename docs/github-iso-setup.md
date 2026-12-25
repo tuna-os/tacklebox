@@ -209,8 +209,12 @@ jobs:
       # Persist tacklebox's build caches between runs: the dracut initramfs
       # rebuild (~2-3 min/env) and the per-env squashfs (minutes/env) are
       # keyed by image ID internally, so a stale restore is harmless —
-      # changed images simply miss and rebuild. The rolling key saves a
-      # fresh snapshot every run and restores the most recent one.
+      # changed images simply miss and rebuild. Key the cache on the
+      # recipe's content hash, never github.run_id: a unique key every
+      # run saves a fresh multi-GB snapshot each time and evicts useful
+      # caches (tuna-os/ci#24). restore-keys falls back to the newest
+      # snapshot; bump the -v1 salt to force a fresh snapshot after
+      # floating image tags move.
       - name: Prepare output base for cache restore
         run: sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/tbx
 
@@ -220,8 +224,9 @@ jobs:
           path: |
             /mnt/tbx/initramfs-cache
             /mnt/tbx/squashfs-cache
-          key: tbox-build-cache-${{ github.run_id }}
+          key: tbox-build-cache-v1-${{ hashFiles('recipes/my-iso.json') }}
           restore-keys: |
+            tbox-build-cache-v1-
             tbox-build-cache-
 
       - name: Log in to GHCR
