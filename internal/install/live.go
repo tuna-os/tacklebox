@@ -166,7 +166,7 @@ trap 'podman image unmount %s' EXIT
 MOUNT=$(podman image mount %[1]s)
 trap 'podman image unmount %[1]s' EXIT
 PF=%[4]s
-%[3]s selinux-pseudo "$MOUNT" "$PF"%[5]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')"; : > "$PF"; }
+%[3]s selinux-pseudo "$MOUNT" "$PF"%[5]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')" >>"$PF.report"; : > "$PF"; }
 squash() {
   %[6]s "$MOUNT" %[2]s "$@" \
     -noappend %[7]s -b %[8]s \
@@ -176,17 +176,18 @@ squash() {
 }
 if [ -s "$PF" ]; then
   N=$(wc -l < "$PF")
-  echo ">>> [live] selinux pseudo file: $N lines"
+  echo ">>> [live] selinux pseudo file: $N lines" >>"$PF.report"
   VER=$(%[6]s -version | head -n1)
-  echo "$VER"
+  echo "$VER" >>"$PF.report"
   if squash -pf "$PF" >"$PF.log" 2>&1; then
-    echo "::notice title=SELinux labels embedded::$N pseudo-file lines"
+    echo "::notice title=SELinux labels embedded::$N pseudo-file lines" >>"$PF.report"
   else
-    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')"
+    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')" >>"$PF.report"
     : > "$PF"
     squash
   fi
 else
+  echo ">>> [live] no SELinux labels for this squashfs" >>"$PF.report"
   squash
 fi`,
 			shellEsc(image), shellEsc(tmpPath),
@@ -196,7 +197,7 @@ fi`,
 	}
 
 	fmt.Printf(">>> [live] squashing %s -> %s (podman unshare)\n", image, dstSquashfs)
-	if err := RunUnshare(script); err != nil {
+	if err := runSquashScript(script, pfPath); err != nil {
 		return false, fmt.Errorf("squashfs %s: %w", image, err)
 	}
 
@@ -215,6 +216,21 @@ fi`,
 		}
 	}
 	return labelled, nil
+}
+
+// runSquashScript runs a squash script and then prints its labelling report.
+// runner discards the child's stdout without --verbose, so a labelled script
+// writes its warnings and result lines to <pfPath>.report instead. The report
+// is printed even when the script fails.
+func runSquashScript(script, pfPath string) error {
+	err := RunUnshare(script)
+	if pfPath != "" {
+		// Absent when the script stopped before the labelling step.
+		if report, rerr := os.ReadFile(pfPath + ".report"); rerr == nil {
+			fmt.Print(string(report))
+		}
+	}
+	return err
 }
 
 // InstallLiveWithStore is the composefs VFS-embed variant of InstallLive.
@@ -279,7 +295,7 @@ mount -t overlay overlay -o lowerdir="$LOWER",upperdir="$UPPER",workdir="$WORK" 
 		fmt.Fprintf(&excl, " --exclude %s", shellEsc(x))
 	}
 	return head + fmt.Sprintf(`PF=%[4]s
-%[3]s selinux-pseudo "$STAGE" "$PF"%[5]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')"; : > "$PF"; }
+%[3]s selinux-pseudo "$STAGE" "$PF"%[5]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')" >>"$PF.report"; : > "$PF"; }
 squash() {
   %[6]s "$STAGE" %[2]s "$@" \
     -noappend %[7]s -b %[8]s \
@@ -288,17 +304,18 @@ squash() {
 }
 if [ -s "$PF" ]; then
   N=$(wc -l < "$PF")
-  echo ">>> [live] selinux pseudo file: $N lines"
+  echo ">>> [live] selinux pseudo file: $N lines" >>"$PF.report"
   VER=$(%[6]s -version | head -n1)
-  echo "$VER"
+  echo "$VER" >>"$PF.report"
   if squash -pf "$PF" >"$PF.log" 2>&1; then
-    echo "::notice title=SELinux labels embedded::$N pseudo-file lines"
+    echo "::notice title=SELinux labels embedded::$N pseudo-file lines" >>"$PF.report"
   else
-    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')"
+    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')" >>"$PF.report"
     : > "$PF"
     squash
   fi
 else
+  echo ">>> [live] no SELinux labels for this squashfs" >>"$PF.report"
   squash
 fi
 `, shellEsc(image), shellEsc(tmpPath), shellEsc(tboxPath), shellEsc(pfPath), excl.String(),
@@ -348,7 +365,7 @@ func installLiveWithStore(image, storePath, dstSquashfs, compression string, lab
 	script := vfsStoreScript(image, storePath, mksquashfsPath, tmpPath, level, block, tboxPath, pfPath)
 
 	fmt.Printf(">>> [live+vfs] squashing %s + VFS store -> %s (podman unshare, overlay merge)\n", image, dstSquashfs)
-	if err := RunUnshare(script); err != nil {
+	if err := runSquashScript(script, pfPath); err != nil {
 		return false, fmt.Errorf("squashfs with VFS store %s: %w", image, err)
 	}
 	labelled := false
@@ -457,7 +474,7 @@ func installLiveCombined(envs []LiveEnv, dstSquashfs, compression string, label 
 	}
 
 	fmt.Printf(">>> [live] squashing %d envs into %s (cross-env dedup, podman unshare)\n", len(envs), dstSquashfs)
-	if err := RunUnshare(combinedSquashScript(envs, mksquashfsPath, tmpPath, level, block, tboxPath, pfPath)); err != nil {
+	if err := runSquashScript(combinedSquashScript(envs, mksquashfsPath, tmpPath, level, block, tboxPath, pfPath), pfPath); err != nil {
 		return false, fmt.Errorf("combined squashfs: %w", err)
 	}
 	labelled := false
@@ -516,9 +533,9 @@ func combinedSquashScript(envs []LiveEnv, mksquashfsPath, tmpPath, level, block,
 				fmt.Fprintf(&excl, " --exclude %s", shellEsc(x))
 			}
 			fmt.Fprintf(&b, `if "$TBOX" selinux-pseudo "$STAGE"/%[1]s "$PF".env --prefix %[1]s%[2]s 2>"$PF.err"; then
-  if [ -s "$PF".env ]; then cat "$PF".env >> "$PF"; else ALLOK=0; echo "::warning title=no SELinux policy in combined env::%[3]s"; fi
+  if [ -s "$PF".env ]; then cat "$PF".env >> "$PF"; else ALLOK=0; echo "::warning title=no SELinux policy in combined env::%[3]s" >>"$PF.report"; fi
 else
-  ALLOK=0; echo "::warning title=selinux-pseudo failed::%[3]s $(head -c 2000 "$PF.err" | tr '\n' ' ')"
+  ALLOK=0; echo "::warning title=selinux-pseudo failed::%[3]s $(head -c 2000 "$PF.err" | tr '\n' ' ')" >>"$PF.report"
 fi
 `, shellEsc(e.ID), excl.String(), strings.ReplaceAll(e.ID, "'", ""))
 		}
@@ -545,17 +562,18 @@ squash() {
 }
 if [ -s "$PF" ]; then
   N=$(wc -l < "$PF")
-  echo ">>> [live] combined selinux pseudo file: $N lines"
+  echo ">>> [live] combined selinux pseudo file: $N lines" >>"$PF.report"
   VER=$(%[1]s -version | head -n1)
-  echo "$VER"
+  echo "$VER" >>"$PF.report"
   if squash -pf "$PF" >"$PF.log" 2>&1; then
-    echo "::notice title=SELinux labels embedded::$N pseudo-file lines"
+    echo "::notice title=SELinux labels embedded::$N pseudo-file lines" >>"$PF.report"
   else
-    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')"
+    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')" >>"$PF.report"
     : > "$PF"
     squash
   fi
 else
+  echo ">>> [live] no SELinux labels for this squashfs" >>"$PF.report"
   squash
 fi
 `, mksquashfsPath, shellEsc(tmpPath), squashCompArgs(level), block, strings.Join(excludeArgs, " "))
@@ -684,7 +702,7 @@ func installDelta(baseImage string, env LiveEnv, dstSquashfs, compression string
 		mksquashfsPath, excludeFlags.String(), squashCompArgs(level), block)
 
 	fmt.Printf(">>> [live] diffing %s against base -> %s (podman unshare)\n", env.Image, dstSquashfs)
-	if err := RunUnshare(script); err != nil {
+	if err := runSquashScript(script, pfPath); err != nil {
 		return false, fmt.Errorf("delta squashfs %s: %w", env.ID, err)
 	}
 	labelled := false
@@ -720,7 +738,7 @@ trap 'podman image unmount %[2]s >/dev/null 2>&1 || true; podman image unmount %
   -processors 4`, mksquashfsPath, shellEsc(stage), shellEsc(tmpPath), compArgs, block)
 	}
 	return head + fmt.Sprintf(`PF=%[1]s
-%[2]s selinux-pseudo %[3]s "$PF" --policy-root "$E"%[4]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')"; : > "$PF"; }
+%[2]s selinux-pseudo %[3]s "$PF" --policy-root "$E"%[4]s 2>"$PF.err" || { echo "::warning title=selinux-pseudo failed::$(head -c 2000 "$PF.err" | tr '\n' ' ')" >>"$PF.report"; : > "$PF"; }
 squash() {
   %[5]s %[3]s %[6]s "$@" \
     -noappend %[7]s -b %[8]s \
@@ -728,17 +746,18 @@ squash() {
 }
 if [ -s "$PF" ]; then
   N=$(wc -l < "$PF")
-  echo ">>> [live] delta selinux pseudo file: $N lines"
+  echo ">>> [live] delta selinux pseudo file: $N lines" >>"$PF.report"
   VER=$(%[5]s -version | head -n1)
-  echo "$VER"
+  echo "$VER" >>"$PF.report"
   if squash -pf "$PF" >"$PF.log" 2>&1; then
-    echo "::notice title=SELinux labels embedded::$N pseudo-file lines"
+    echo "::notice title=SELinux labels embedded::$N pseudo-file lines" >>"$PF.report"
   else
-    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')"
+    echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')" >>"$PF.report"
     : > "$PF"
     squash
   fi
 else
+  echo ">>> [live] no SELinux labels for this squashfs" >>"$PF.report"
   squash
 fi`, shellEsc(pfPath), shellEsc(tboxPath), shellEsc(stage), excludeFlags,
 		mksquashfsPath, shellEsc(tmpPath), compArgs, block)
