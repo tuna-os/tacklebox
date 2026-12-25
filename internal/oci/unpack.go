@@ -357,11 +357,24 @@ func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, sk
 		_, err := io.Copy(io.Discard, body)
 		return err
 	}
+	node := &Node{Mode: hdr.Mode, UID: hdr.Uid, GID: hdr.Gid}
+	if len(hdr.PAXRecords) > 0 {
+		for k, v := range hdr.PAXRecords {
+			if s, ok := strings.CutPrefix(k, "SCHILY.xattr."); ok {
+				if node.Xattrs == nil {
+					node.Xattrs = map[string][]byte{}
+				}
+				node.Xattrs[s] = []byte(v)
+			}
+		}
+	}
+
 	parts := splitClean(hdr.Name)
 	if parts == nil {
 		if hdr.Typeflag == tar.TypeDir {
 			root.Mode = hdr.Mode
 			root.UID, root.GID = hdr.Uid, hdr.Gid
+			root.Xattrs = node.Xattrs
 		}
 		return nil
 	}
@@ -376,25 +389,11 @@ func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, sk
 		return nil
 	}
 
-	node := &Node{Mode: hdr.Mode, UID: hdr.Uid, GID: hdr.Gid}
-	if len(hdr.PAXRecords) > 0 {
-		for k, v := range hdr.PAXRecords {
-			if s, ok := strings.CutPrefix(k, "SCHILY.xattr."); ok {
-				if node.Xattrs == nil {
-					node.Xattrs = map[string][]byte{}
-				}
-				node.Xattrs[s] = []byte(v)
-			}
-		}
-	}
-
 	switch hdr.Typeflag {
 	case tar.TypeDir:
 		if existing, ok := parent.Children[name]; ok && existing.Type == TypeDir {
 			existing.Mode, existing.UID, existing.GID = hdr.Mode, hdr.Uid, hdr.Gid
-			if node.Xattrs != nil {
-				existing.Xattrs = node.Xattrs
-			}
+			existing.Xattrs = node.Xattrs
 			added.add(root, parts)
 			return nil
 		}
