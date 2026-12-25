@@ -104,6 +104,28 @@ func TestRemoveEnvRemovesBLSEntries(t *testing.T) {
 	}
 }
 
+func TestRemoveEnvKeepsHyphenatedSiblingEntries(t *testing.T) {
+	m := newMockRunner(t)
+	espMount := t.TempDir()
+	entriesDir := filepath.Join(espMount, "loader", "entries")
+	if err := os.MkdirAll(entriesDir, 0755); err != nil {
+		t.Fatalf("setup entries dir: %v", err)
+	}
+	writeBLSEntry(t, entriesDir, "gnome-live.conf")
+	writeBLSEntry(t, entriesDir, "gnome-hwe-live.conf")
+
+	if err := removeEnv(t.TempDir(), espMount, "gnome"); err != nil {
+		t.Fatalf("removeEnv: %v", err)
+	}
+
+	if !m.anyCallContains("sudo rm -f " + filepath.Join(entriesDir, "gnome-live.conf")) {
+		t.Error("expected gnome-live.conf BLS entry to be removed")
+	}
+	if m.anyCallContains("sudo rm -f " + filepath.Join(entriesDir, "gnome-hwe-live.conf")) {
+		t.Error("gnome-hwe-live.conf should NOT have been removed")
+	}
+}
+
 func TestRemoveEnvHandlesEmptyEntriesDir(t *testing.T) {
 	newMockRunner(t)
 	storeMount := t.TempDir()
