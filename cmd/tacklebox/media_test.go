@@ -22,6 +22,10 @@ func TestBelongsToEnv(t *testing.T) {
 		{"bluefin2-live.conf", "bluefin", false}, // prefix guard
 		{"bazzite-live.conf", "bluefin", false},
 		{"bluefinx.conf", "bluefin", false},
+		{"gnome-hwe-live.conf", "gnome", false}, // hyphenated sibling ID
+		{"gnome-hwe-persistent.conf", "gnome", false},
+		{"gnome-hwe.conf", "gnome", false},
+		{"gnome-hwe-live.conf", "gnome-hwe", true},
 	}
 	for _, c := range cases {
 		if got := belongsToEnv(c.entry, c.env); got != c.want {
@@ -244,5 +248,34 @@ func TestReadPersistedRecipeNoRecipe(t *testing.T) {
 	}
 	if got != nil {
 		t.Errorf("expected nil when no env has a recipe, got %+v", got)
+	}
+}
+
+func TestReassignDefaultBLSLeavesHyphenatedSiblingDemoted(t *testing.T) {
+	newMockRunner(t)
+	esp := t.TempDir()
+	entries := filepath.Join(esp, "loader", "entries")
+	if err := os.MkdirAll(entries, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"gnome-live", "gnome-hwe-live"} {
+		body := "title t\nsort-key 0-tbox-" + id + "\n"
+		if err := os.WriteFile(filepath.Join(entries, id+".conf"), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := reassignDefaultBLS(esp, "gnome"); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]string{"gnome-live": "00-tbox-", "gnome-hwe-live": "0-tbox-"} {
+		b, err := os.ReadFile(filepath.Join(entries, id+".conf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "sort-key "+want+id+"\n") {
+			t.Errorf("%s: want sort-key prefix %s, got %q", id, want, b)
+		}
 	}
 }

@@ -287,10 +287,16 @@ func checkESPFit(espMount string, n int) error {
 
 // belongsToEnv reports whether a BLS entry filename (e.g. "bluefin-live.conf")
 // is one of envID's entries. Block envs emit "<id>-<mode>.conf"; live envs
-// emit "<id>.conf". The "<id>-" prefix guard avoids matching a different env
-// whose ID merely shares this one as a prefix (e.g. "bluefin" vs "bluefin2").
+// emit "<id>.conf". Only those exact names match: env IDs may contain hyphens,
+// so a prefix test would let "gnome" claim the entries of "gnome-hwe".
 func belongsToEnv(entryFile, envID string) bool {
-	return entryFile == envID+".conf" || strings.HasPrefix(entryFile, envID+"-")
+	switch entryFile {
+	case envID + ".conf",
+		envID + "-" + string(recipe.ModeLive) + ".conf",
+		envID + "-" + string(recipe.ModePersistent) + ".conf":
+		return true
+	}
+	return false
 }
 
 // reassignDefaultBLS rewrites the sort-key prefix on every BLS entry so that
