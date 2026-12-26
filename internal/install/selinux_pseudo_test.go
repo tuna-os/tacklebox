@@ -2,8 +2,8 @@ package install
 
 import (
 	"bytes"
-	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,7 +29,7 @@ const fixtureContexts = `/.*	system_u:object_r:default_t:s0
 `
 
 func xattr(label string) string {
-	return "x security.selinux=0x" + hex.EncodeToString([]byte(label+"\x00"))
+	return "x security.selinux=0t" + label + `\000`
 }
 
 func TestWriteSelinuxPseudoFile(t *testing.T) {
@@ -193,5 +193,59 @@ func TestWriteSelinuxPseudoFileWithPolicy(t *testing.T) {
 	}
 	if strings.Contains(got, "etc/selinux") {
 		t.Errorf("policy root must not be walked:\n%s", got)
+	}
+}
+
+func TestPseudoTextValue(t *testing.T) {
+	cases := []struct {
+		name string
+		in   []byte
+		want string
+	}{
+		{"plain_nul", []byte("system_u:object_r:root_t:s0\x00"), `0tsystem_u:object_r:root_t:s0\000`},
+		{"backslash", []byte(`a\b` + "\x00"), `0ta\134b\000`},
+		{"control_and_high", []byte("a\nb\x7f\x80\x00"), `0ta\012b\177\200\000`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := pseudoTextValue(tc.in); got != tc.want {
+				t.Errorf("pseudoTextValue(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWriteSelinuxPseudoFile_Mksquashfs(t *testing.T) {
+	mksq, err := exec.LookPath("mksquashfs")
+	if err != nil {
+		t.Skip("mksquashfs not installed")
+	}
+	verOut, err := exec.Command(mksq, "-version").CombinedOutput()
+	if err != nil || !squashfsXattrPseudo(string(verOut)) {
+		t.Skipf("mksquashfs < 4.6 or -version failed: %v %s", err, verOut)
+	}
+
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"etc/selinux/config": "SELINUX=enforcing\nSELINUXTYPE=targeted\n",
+		"etc/selinux/targeted/contexts/files/file_contexts": fixtureContexts,
+		"usr/share/a b\"c": "x",
+	})
+	pf := filepath.Join(t.TempDir(), "selinux.pf")
+	f, err := os.OpenFile(pf, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := WriteSelinuxPseudoFile(root, nil, f)
+	_ = f.Close()
+	if err != nil || !ok {
+		t.Fatalf("WriteSelinuxPseudoFile ok=%v err=%v", ok, err)
+	}
+	outSfs := filepath.Join(t.TempDir(), "out.sfs")
+	// Exclude host security.selinux on SELinux-enabled build hosts so only the
+	// pseudo file provides security.selinux.
+	cmd := exec.Command(mksq, root, outSfs, "-noappend", "-xattrs-exclude", `^security\.selinux$`, "-pf", pf)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("mksquashfs -pf failed: %v\n%s", err, out)
 	}
 }

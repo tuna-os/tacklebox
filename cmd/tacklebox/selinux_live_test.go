@@ -32,7 +32,7 @@ func pinLabelledSquashfs(t *testing.T, label bool) {
 	runner.RunFn = func(in io.Reader, name string, args ...string) error {
 		for _, a := range args {
 			if mm := re.FindString(a); label && mm != "" && strings.Contains(a, "selinux-pseudo") {
-				if err := os.WriteFile(strings.Trim(mm, `'"`), []byte("\"/\" x security.selinux=0x00\n"), 0o600); err != nil {
+				if err := os.WriteFile(strings.Trim(mm, `'"`), []byte("\"/\" x security.selinux=0t\\000\n"), 0o600); err != nil {
 					return err
 				}
 			}
@@ -107,7 +107,7 @@ func TestSelinuxPseudoCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(out)
-	if !strings.Contains(string(got), `"/" x security.selinux=0x`) || strings.Contains(string(got), "skipme") {
+	if !strings.Contains(string(got), `"/" x security.selinux=0tsystem_u:object_r:root_t:s0\000`) || strings.Contains(string(got), "skipme") {
 		t.Errorf("pseudo file:\n%s", got)
 	}
 
@@ -184,7 +184,7 @@ func TestSelinuxPseudoCommandCreatesOutputWithPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(got)
-	if !strings.Contains(s, `"/envA" x security.selinux=0x`) || !strings.Contains(s, `"/envA/etc/selinux/config" x`) {
+	if !strings.Contains(s, `"/envA" x security.selinux=0tsystem_u:object_r:root_t:s0\000`) || !strings.Contains(s, `"/envA/etc/selinux/config" x`) {
 		t.Errorf("pseudo file:\n%s", s)
 	}
 }
