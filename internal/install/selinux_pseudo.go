@@ -1,7 +1,6 @@
 package install
 
 import (
-	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
@@ -138,7 +137,7 @@ func WriteSelinuxPseudoFileWithPolicy(root, policyRoot, prefix string, exclude [
 				path = "/" + prefix + path
 			}
 		}
-		fmt.Fprintf(&buf, "%s x %s=0x%s\n", pseudoQuote(path), selinux.XattrName, hex.EncodeToString(append([]byte(label), 0)))
+		fmt.Fprintf(&buf, "%s x %s=%s\n", pseudoQuote(path), selinux.XattrName, pseudoTextValue(append([]byte(label), 0)))
 		return nil
 	})
 	if err != nil {
@@ -180,6 +179,28 @@ func pseudoQuote(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `"`, `\"`)
 	return `"` + s + `"`
+}
+
+// pseudoTextValue encodes an xattr value with mksquashfs's 0t escaped-text
+// prefix (octal escapes for '\', control bytes, and non-ASCII bytes including
+// the trailing NUL). Avoids 0x hex encoding because squashfs-tools's
+// hex_decode() allocates size>>2 bytes for size>>1 decoded bytes, overflowing
+// the heap and aborting with "malloc(): corrupted top size" on 4.6.1.
+func pseudoTextValue(val []byte) string {
+	var b strings.Builder
+	b.Grow(2 + len(val) + 4)
+	b.WriteString("0t")
+	for _, c := range val {
+		if c == '\\' || c < 0x20 || c >= 0x7f {
+			b.WriteByte('\\')
+			b.WriteByte('0' + (c>>6)&7)
+			b.WriteByte('0' + (c>>3)&7)
+			b.WriteByte('0' + c&7)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 var mksquashfsVersionRE = regexp.MustCompile(`(?m)^mksquashfs version (\d+)\.(\d+)`)

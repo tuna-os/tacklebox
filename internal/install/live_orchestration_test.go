@@ -743,7 +743,7 @@ func pinLabellingUnshare(t *testing.T, m *mockRunner) {
 		for _, a := range args {
 			if strings.Contains(a, "selinux-pseudo") {
 				if mm := re.FindString(a); mm != "" {
-					if err := os.WriteFile(strings.Trim(mm, `'"`), []byte("\"/\" x security.selinux=0x00\n"), 0o600); err != nil {
+					if err := os.WriteFile(strings.Trim(mm, `'"`), []byte("\"/\" x security.selinux=0t\\000\n"), 0o600); err != nil {
 						return err
 					}
 				}
