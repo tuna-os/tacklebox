@@ -366,6 +366,13 @@ func TestParseRegistryRef(t *testing.T) {
 		"ghcr.io/tuna-os/x-installer:stable": {"https://ghcr.io", "tuna-os/x-installer", "stable", ""},
 		"ghcr.io/tuna-os/x@" + d:             {"https://ghcr.io", "tuna-os/x", d, d},
 		"localhost:5000/a/b":                 {"http://localhost:5000", "a/b", "latest", ""},
+		"127.0.0.1:5000/a/b":                 {"http://127.0.0.1:5000", "a/b", "latest", ""},
+		"localhost/a/b":                      {"http://localhost", "a/b", "latest", ""},
+		"[::1]:5000/a/b":                     {"http://[::1]:5000", "a/b", "latest", ""},
+		"[::1]/a/b":                          {"http://[::1]", "a/b", "latest", ""},
+		"localhost.evil.example/org/x:1":     {"https://localhost.evil.example", "org/x", "1", ""},
+		"localhost-x.com/a:b":                {"https://localhost-x.com", "a", "b", ""},
+		"127.0.0.1.nip.io/a:b":               {"https://127.0.0.1.nip.io", "a", "b", ""},
 	} {
 		base, ref, pin, err := ParseRegistryRef(in)
 		if err != nil || [4]string{base, ref.Repo, ref.Tag, pin} != want {
