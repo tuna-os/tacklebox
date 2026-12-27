@@ -80,15 +80,15 @@ func mustStatSize(path string) int64 {
 // parseImageRef validates and splits an "--image" flag value of the form
 // <repo>:<tag> into its repo/tag halves, and derives the per-build env ID
 // (used for the ISO volume label's kernel cmdline, the pxeboot path, and the
-// live-root squashfs name). LastIndex splits on the *last* colon so a
-// registry host with an explicit port (e.g. "localhost:5000/ns/img:tag")
-// resolves correctly.
+// live-root squashfs name). It delegates to purefs.SplitImageRef, which only
+// accepts a colon after the last '/', so a registry host with an explicit
+// port ("localhost:5000/ns/img:tag") resolves correctly and a tag-less
+// "localhost:5000/ns/img" is rejected rather than split at the port.
 func parseImageRef(image string) (repo, tag, envID string, err error) {
-	if image == "" || !strings.Contains(image, ":") {
+	repo, tag, ok := purefs.SplitImageRef(image)
+	if !ok {
 		return "", "", "", fmt.Errorf("--image <repo>:<tag> is required")
 	}
-	repo = image[:strings.LastIndex(image, ":")]
-	tag = image[strings.LastIndex(image, ":")+1:]
 	envID = filepath.Base(repo) + "-" + tag
 	return repo, tag, envID, nil
 }

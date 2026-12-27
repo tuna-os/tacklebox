@@ -73,6 +73,25 @@ func TestParseImageRef_MissingColon(t *testing.T) {
 	}
 }
 
+func TestParseImageRef_Malformed(t *testing.T) {
+	// A colon only counts as the tag separator when no '/' follows it, and
+	// neither half may be empty. Otherwise a registry port or a path leaks
+	// into the env ID (volume label, cmdline, pxeboot path, squashfs name).
+	for _, image := range []string{
+		"localhost:5000/tuna-os/sailfin",
+		"a:",
+		"a/b:c/d",
+		":x",
+	} {
+		t.Run(image, func(t *testing.T) {
+			repo, tag, envID, err := parseImageRef(image)
+			if err == nil {
+				t.Fatalf("parseImageRef(%q) = (%q, %q, %q), want error", image, repo, tag, envID)
+			}
+		})
+	}
+}
+
 // writeTestFile creates a small file at path with the given content,
 // creating parent directories as needed.
 func writeTestFile(t *testing.T, path, content string) {
