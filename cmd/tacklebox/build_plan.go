@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"math/bits"
 
 	"github.com/tuna-os/tacklebox/internal/blockdev"
@@ -95,10 +96,11 @@ func computePartitions(r recipe.MediaRecipe) ([]blockdev.Partition, error) {
 		}
 	} else {
 		// Sized so persist gets its target as remainder.
-		if total < esp+persist+minStoreBytes {
+		need, fits := addSizes(esp, persist, minStoreBytes)
+		if !fits || total < need {
 			return nil, fmt.Errorf(
 				"recipe size %s is too small: need at least %d GiB (ESP %d + store %d + persist %d)",
-				r.Size, (esp+persist+minStoreBytes)>>30, esp>>30, minStoreBytes>>30, persist>>30)
+				r.Size, need>>30, esp>>30, minStoreBytes>>30, persist>>30)
 		}
 		store := total - esp - persist
 		storeSpec = fmt.Sprintf("+%dG", store>>30)
@@ -153,7 +155,7 @@ func estimateStoreUsage(r recipe.MediaRecipe) (uint64, uint64, bool) {
 				persist = b
 			}
 		}
-		if total <= esp+persist {
+		if used, fits := addSizes(esp, persist); !fits || total <= used {
 			return 0, 0, false
 		}
 		store = total - esp - persist
@@ -191,6 +193,20 @@ func allComposefs(r recipe.MediaRecipe) bool {
 		}
 	}
 	return true
+}
+
+// addSizes sums byte counts. ok is false when the sum does not fit in a
+// uint64, in which case the returned sum is saturated at math.MaxUint64
+// rather than wrapped, so callers can still print it.
+func addSizes(sizes ...uint64) (sum uint64, ok bool) {
+	for _, n := range sizes {
+		var carry uint64
+		sum, carry = bits.Add64(sum, n, 0)
+		if carry != 0 {
+			return math.MaxUint64, false
+		}
+	}
+	return sum, true
 }
 
 // parseSize accepts forms like "32G", "16384M", "1T", "500K" (decimal G=2^30 here

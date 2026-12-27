@@ -357,6 +357,61 @@ func TestComputePartitions(t *testing.T) {
 		}
 	})
 
+	t.Run("huge persist override does not wrap the size check", func(t *testing.T) {
+		for _, persist := range []string{"18446744073709551615", "17592186044415M", "17179869183G"} {
+			_, err := computePartitions(recipe.MediaRecipe{
+				Size:        "32G",
+				SharedStore: recipe.SharedStore{Format: "ext4"},
+				Partitions:  recipe.Partitions{Persist: persist},
+			})
+			if err == nil || !strings.Contains(err.Error(), "too small") {
+				t.Errorf("persist %s: want size-too-small error, got %v", persist, err)
+			}
+		}
+	})
+
+	t.Run("huge esp override does not wrap the size check", func(t *testing.T) {
+		_, err := computePartitions(recipe.MediaRecipe{
+			Size:        "32G",
+			SharedStore: recipe.SharedStore{Format: "ext4"},
+			Partitions:  recipe.Partitions{ESP: "18446744073709551615"},
+		})
+		if err == nil || !strings.Contains(err.Error(), "too small") {
+			t.Errorf("want size-too-small error, got %v", err)
+		}
+	})
+
+	t.Run("esp and persist that sum past 2^64 are rejected", func(t *testing.T) {
+		_, err := computePartitions(recipe.MediaRecipe{
+			Size:        "18446744073709551615",
+			SharedStore: recipe.SharedStore{Format: "ext4"},
+			Partitions:  recipe.Partitions{ESP: "18446744073709551615", Persist: "18446744073709551615"},
+		})
+		if err == nil || !strings.Contains(err.Error(), "too small") {
+			t.Errorf("want size-too-small error, got %v", err)
+		}
+	})
+
+	t.Run("estimateStoreUsage rejects huge persist override", func(t *testing.T) {
+		for _, persist := range []string{"18446744073709551615", "17592186044415M"} {
+			if needed, store, ok := estimateStoreUsage(recipe.MediaRecipe{
+				Size:       "32G",
+				Partitions: recipe.Partitions{Persist: persist},
+			}); ok {
+				t.Errorf("persist %s: want ok=false, got (%d, %d, true)", persist, needed, store)
+			}
+		}
+	})
+
+	t.Run("estimateStoreUsage rejects huge esp override", func(t *testing.T) {
+		if needed, store, ok := estimateStoreUsage(recipe.MediaRecipe{
+			Size:       "32G",
+			Partitions: recipe.Partitions{ESP: "18446744073709551615"},
+		}); ok {
+			t.Errorf("want ok=false, got (%d, %d, true)", needed, store)
+		}
+	})
+
 	t.Run("partition overrides honoured", func(t *testing.T) {
 		parts, err := computePartitions(recipe.MediaRecipe{
 			Size:        "40G",
