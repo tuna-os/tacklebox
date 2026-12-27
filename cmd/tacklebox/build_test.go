@@ -170,6 +170,13 @@ func TestParseSize(t *testing.T) {
 		{"big", 0, false},
 		{"0G", 0, false},
 		{"10X", 0, false},
+		// Overflow must be rejected, not wrapped.
+		{"17179869184G", 0, false},
+		{"99999999999999999999G", 0, false},
+		{"18446744073709551615K", 0, false},
+		{"99999999999999999999", 0, false},
+		{"18446744073709551615", 18446744073709551615, true},
+		{"8589934592G", 1 << 63, true},
 	}
 	for _, tc := range cases {
 		got, ok := parseSize(tc.in)

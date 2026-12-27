@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math/bits"
 
 	"github.com/tuna-os/tacklebox/internal/blockdev"
 	"github.com/tuna-os/tacklebox/internal/install"
@@ -219,10 +220,19 @@ func parseSize(s string) (uint64, bool) {
 		if c < '0' || c > '9' {
 			return 0, false
 		}
-		n = n*10 + uint64(c-'0')
+		hi, lo := bits.Mul64(n, 10)
+		sum, carry := bits.Add64(lo, uint64(c-'0'), 0)
+		if hi != 0 || carry != 0 {
+			return 0, false
+		}
+		n = sum
 	}
 	if n == 0 {
 		return 0, false
 	}
-	return n * unit, true
+	hi, size := bits.Mul64(n, unit)
+	if hi != 0 {
+		return 0, false
+	}
+	return size, true
 }
