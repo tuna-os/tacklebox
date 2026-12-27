@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,7 +117,7 @@ func ParseRegistryRef(s string) (base string, ref oci.Ref, pin string, err error
 		return "", oci.Ref{}, "", fmt.Errorf("reference %q must start with a registry host, e.g. ghcr.io/org/name:tag", s)
 	}
 	scheme := "https"
-	if strings.HasPrefix(host, "localhost") || strings.HasPrefix(host, "127.0.0.1") {
+	if isLoopbackHost(host) {
 		scheme = "http"
 	}
 	if repo, d, found := strings.Cut(rest, "@"); found {
@@ -130,6 +131,18 @@ func ParseRegistryRef(s string) (base string, ref oci.Ref, pin string, err error
 		repo, tag = rest[:i], rest[i+1:]
 	}
 	return scheme + "://" + host, oci.Ref{Repo: repo, Tag: tag}, "", nil
+}
+
+// isLoopbackHost reports whether host ("name", "name:port", "[v6]" or
+// "[v6]:port") is exactly localhost, 127.0.0.1 or ::1. Only those get plain
+// http; a name that merely starts with "localhost" is a remote registry.
+func isLoopbackHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	} else {
+		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	}
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 func (r *RegistrySource) Resolve(ctx context.Context) ([]byte, string, error) {
