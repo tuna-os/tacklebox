@@ -10,6 +10,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/tuna-os/tacklebox/internal/oci"
@@ -116,21 +118,93 @@ func ParseRegistryRef(s string) (base string, ref oci.Ref, pin string, err error
 	if !ok || rest == "" || !(strings.ContainsAny(host, ".:") || host == "localhost") {
 		return "", oci.Ref{}, "", fmt.Errorf("reference %q must start with a registry host, e.g. ghcr.io/org/name:tag", s)
 	}
+	if err := validateHost(host); err != nil {
+		return "", oci.Ref{}, "", fmt.Errorf("bad registry host in reference %q: %w", s, err)
+	}
 	scheme := "https"
 	if isLoopbackHost(host) {
 		scheme = "http"
 	}
-	if repo, d, found := strings.Cut(rest, "@"); found {
+	repo, tag, pin := rest, "latest", ""
+	if r, d, found := strings.Cut(rest, "@"); found {
 		if checkDigest(d) != nil {
 			return "", oci.Ref{}, "", fmt.Errorf("bad digest in reference %q", s)
 		}
-		return scheme + "://" + host, oci.Ref{Repo: repo, Tag: d}, d, nil
-	}
-	repo, tag := rest, "latest"
-	if i := strings.LastIndex(rest, ":"); i > strings.LastIndex(rest, "/") {
+		// A tag+digest ref ("repo:tag@sha256:...") pins by digest; the tag is
+		// dropped so it cannot end up in the repository path.
+		repo, tag, pin = r, d, d
+		if i := strings.LastIndex(r, ":"); i > strings.LastIndex(r, "/") {
+			repo = r[:i]
+			if !ociTag.MatchString(r[i+1:]) {
+				return "", oci.Ref{}, "", fmt.Errorf("bad tag in reference %q", s)
+			}
+		}
+	} else if i := strings.LastIndex(rest, ":"); i > strings.LastIndex(rest, "/") {
 		repo, tag = rest[:i], rest[i+1:]
+		if !ociTag.MatchString(tag) {
+			return "", oci.Ref{}, "", fmt.Errorf("bad tag in reference %q", s)
+		}
 	}
-	return scheme + "://" + host, oci.Ref{Repo: repo, Tag: tag}, "", nil
+	if !ociRepo.MatchString(repo) {
+		return "", oci.Ref{}, "", fmt.Errorf("bad repository %q in reference %q", repo, s)
+	}
+	return scheme + "://" + host, oci.Ref{Repo: repo, Tag: tag}, pin, nil
+}
+
+// OCI distribution grammar for repository names and tags. The repository
+// pattern also rules out empty, "." and ".." path segments, and keeps '?',
+// '#' and spaces out of the request URL oci.Client builds.
+var (
+	ociRepo = regexp.MustCompile(`^[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*)*$`)
+	ociTag  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+)
+
+// ociHostLabel is one DNS label of a registry host name.
+var ociHostLabel = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
+
+// validateHost accepts a host name, an IPv4 address or a bracketed IPv6
+// address, each with an optional numeric port. It rejects userinfo, '?', '#',
+// whitespace, backslashes and anything else that could change the URL
+// oci.Client builds from "scheme://" + host.
+func validateHost(host string) error {
+	name, port, hasPort := host, "", false
+	if strings.HasPrefix(host, "[") {
+		end := strings.Index(host, "]")
+		if end < 0 {
+			return fmt.Errorf("unterminated IPv6 address %q", host)
+		}
+		ip, tail := net.ParseIP(host[1:end]), host[end+1:]
+		if ip == nil || ip.To4() != nil || strings.Contains(host[1:end], "%") {
+			return fmt.Errorf("invalid IPv6 address %q", host[1:end])
+		}
+		if tail != "" {
+			if tail[0] != ':' {
+				return fmt.Errorf("unexpected %q after IPv6 address", tail)
+			}
+			port, hasPort = tail[1:], true
+		}
+		name = ""
+	} else if i := strings.LastIndex(host, ":"); i >= 0 {
+		name, port, hasPort = host[:i], host[i+1:], true
+	}
+	if hasPort {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 || port != strconv.Itoa(n) {
+			return fmt.Errorf("invalid port %q", port)
+		}
+	}
+	if strings.HasPrefix(host, "[") {
+		return nil
+	}
+	if len(name) > 253 {
+		return fmt.Errorf("host name too long")
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) > 63 || !ociHostLabel.MatchString(label) {
+			return fmt.Errorf("invalid host name %q", name)
+		}
+	}
+	return nil
 }
 
 // isLoopbackHost reports whether host ("name", "name:port", "[v6]" or
