@@ -373,6 +373,8 @@ func TestParseRegistryRef(t *testing.T) {
 		"localhost.evil.example/org/x:1":     {"https://localhost.evil.example", "org/x", "1", ""},
 		"localhost-x.com/a:b":                {"https://localhost-x.com", "a", "b", ""},
 		"127.0.0.1.nip.io/a:b":               {"https://127.0.0.1.nip.io", "a", "b", ""},
+		"ghcr.io/a/b:t@" + d:                 {"https://ghcr.io", "a/b", d, d},
+		"ghcr.io/a_b/c.d-e/f__g:1.0_x-y":     {"https://ghcr.io", "a_b/c.d-e/f__g", "1.0_x-y", ""},
 	} {
 		base, ref, pin, err := ParseRegistryRef(in)
 		if err != nil || [4]string{base, ref.Repo, ref.Tag, pin} != want {
@@ -381,6 +383,32 @@ func TestParseRegistryRef(t *testing.T) {
 	}
 	if _, _, _, err := ParseRegistryRef("justaname"); err == nil {
 		t.Error("bare name accepted")
+	}
+	for _, in := range []string{
+		"ghcr.io/org/name:",
+		"ghcr.io/:tag",
+		"ghcr.io//x",
+		"ghcr.io/a/../b:c",
+		"ghcr.io/a/./b",
+		"ghcr.io/a//b",
+		"ghcr.io/a/b/",
+		"ghcr.io/a/b?x=1:c",
+		"ghcr.io/a/b#f",
+		"ghcr.io/a b/c",
+		"ghcr.io/A/b",
+		"ghcr.io/a/b:t?x",
+		"ghcr.io/a/b:t/x",
+		"ghcr.io/a/b:-t",
+		"ghcr.io/a/b:" + strings.Repeat("t", 129),
+		"ghcr.io/a/b:@" + d,
+		"ghcr.io/@" + d,
+		"ghcr.io/:t@" + d,
+		"ghcr.io/a/../b:t@" + d,
+		"ghcr.io/a/b@sha256:short",
+	} {
+		if base, ref, pin, err := ParseRegistryRef(in); err == nil {
+			t.Errorf("%s accepted: %v %v %v", in, base, ref, pin)
+		}
 	}
 }
 

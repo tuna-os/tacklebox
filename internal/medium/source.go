@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/tuna-os/tacklebox/internal/oci"
@@ -120,18 +121,39 @@ func ParseRegistryRef(s string) (base string, ref oci.Ref, pin string, err error
 	if isLoopbackHost(host) {
 		scheme = "http"
 	}
-	if repo, d, found := strings.Cut(rest, "@"); found {
+	repo, tag, pin := rest, "latest", ""
+	if r, d, found := strings.Cut(rest, "@"); found {
 		if checkDigest(d) != nil {
 			return "", oci.Ref{}, "", fmt.Errorf("bad digest in reference %q", s)
 		}
-		return scheme + "://" + host, oci.Ref{Repo: repo, Tag: d}, d, nil
-	}
-	repo, tag := rest, "latest"
-	if i := strings.LastIndex(rest, ":"); i > strings.LastIndex(rest, "/") {
+		// A tag+digest ref ("repo:tag@sha256:...") pins by digest; the tag is
+		// dropped so it cannot end up in the repository path.
+		repo, tag, pin = r, d, d
+		if i := strings.LastIndex(r, ":"); i > strings.LastIndex(r, "/") {
+			repo = r[:i]
+			if !ociTag.MatchString(r[i+1:]) {
+				return "", oci.Ref{}, "", fmt.Errorf("bad tag in reference %q", s)
+			}
+		}
+	} else if i := strings.LastIndex(rest, ":"); i > strings.LastIndex(rest, "/") {
 		repo, tag = rest[:i], rest[i+1:]
+		if !ociTag.MatchString(tag) {
+			return "", oci.Ref{}, "", fmt.Errorf("bad tag in reference %q", s)
+		}
 	}
-	return scheme + "://" + host, oci.Ref{Repo: repo, Tag: tag}, "", nil
+	if !ociRepo.MatchString(repo) {
+		return "", oci.Ref{}, "", fmt.Errorf("bad repository %q in reference %q", repo, s)
+	}
+	return scheme + "://" + host, oci.Ref{Repo: repo, Tag: tag}, pin, nil
 }
+
+// OCI distribution grammar for repository names and tags. The repository
+// pattern also rules out empty, "." and ".." path segments, and keeps '?',
+// '#' and spaces out of the request URL oci.Client builds.
+var (
+	ociRepo = regexp.MustCompile(`^[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*)*$`)
+	ociTag  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+)
 
 // isLoopbackHost reports whether host ("name", "name:port", "[v6]" or
 // "[v6]:port") is exactly localhost, 127.0.0.1 or ::1. Only those get plain
