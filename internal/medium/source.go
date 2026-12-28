@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/tuna-os/tacklebox/internal/oci"
@@ -117,6 +118,9 @@ func ParseRegistryRef(s string) (base string, ref oci.Ref, pin string, err error
 	if !ok || rest == "" || !(strings.ContainsAny(host, ".:") || host == "localhost") {
 		return "", oci.Ref{}, "", fmt.Errorf("reference %q must start with a registry host, e.g. ghcr.io/org/name:tag", s)
 	}
+	if err := validateHost(host); err != nil {
+		return "", oci.Ref{}, "", fmt.Errorf("bad registry host in reference %q: %w", s, err)
+	}
 	scheme := "https"
 	if isLoopbackHost(host) {
 		scheme = "http"
@@ -154,6 +158,54 @@ var (
 	ociRepo = regexp.MustCompile(`^[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*)*$`)
 	ociTag  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 )
+
+// ociHostLabel is one DNS label of a registry host name.
+var ociHostLabel = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
+
+// validateHost accepts a host name, an IPv4 address or a bracketed IPv6
+// address, each with an optional numeric port. It rejects userinfo, '?', '#',
+// whitespace, backslashes and anything else that could change the URL
+// oci.Client builds from "scheme://" + host.
+func validateHost(host string) error {
+	name, port, hasPort := host, "", false
+	if strings.HasPrefix(host, "[") {
+		end := strings.Index(host, "]")
+		if end < 0 {
+			return fmt.Errorf("unterminated IPv6 address %q", host)
+		}
+		ip, tail := net.ParseIP(host[1:end]), host[end+1:]
+		if ip == nil || ip.To4() != nil || strings.Contains(host[1:end], "%") {
+			return fmt.Errorf("invalid IPv6 address %q", host[1:end])
+		}
+		if tail != "" {
+			if tail[0] != ':' {
+				return fmt.Errorf("unexpected %q after IPv6 address", tail)
+			}
+			port, hasPort = tail[1:], true
+		}
+		name = ""
+	} else if i := strings.LastIndex(host, ":"); i >= 0 {
+		name, port, hasPort = host[:i], host[i+1:], true
+	}
+	if hasPort {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 || port != strconv.Itoa(n) {
+			return fmt.Errorf("invalid port %q", port)
+		}
+	}
+	if strings.HasPrefix(host, "[") {
+		return nil
+	}
+	if len(name) > 253 {
+		return fmt.Errorf("host name too long")
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) > 63 || !ociHostLabel.MatchString(label) {
+			return fmt.Errorf("invalid host name %q", name)
+		}
+	}
+	return nil
+}
 
 // isLoopbackHost reports whether host ("name", "name:port", "[v6]" or
 // "[v6]:port") is exactly localhost, 127.0.0.1 or ::1. Only those get plain

@@ -375,6 +375,10 @@ func TestParseRegistryRef(t *testing.T) {
 		"127.0.0.1.nip.io/a:b":               {"https://127.0.0.1.nip.io", "a", "b", ""},
 		"ghcr.io/a/b:t@" + d:                 {"https://ghcr.io", "a/b", d, d},
 		"ghcr.io/a_b/c.d-e/f__g:1.0_x-y":     {"https://ghcr.io", "a_b/c.d-e/f__g", "1.0_x-y", ""},
+		"ghcr.io:443/a/b":                    {"https://ghcr.io:443", "a/b", "latest", ""},
+		"Registry-1.example.com/a/b":         {"https://Registry-1.example.com", "a/b", "latest", ""},
+		"192.168.1.10:5000/a/b":              {"https://192.168.1.10:5000", "a/b", "latest", ""},
+		"[2001:db8::1]:5000/a/b":             {"https://[2001:db8::1]:5000", "a/b", "latest", ""},
 	} {
 		base, ref, pin, err := ParseRegistryRef(in)
 		if err != nil || [4]string{base, ref.Repo, ref.Tag, pin} != want {
@@ -405,6 +409,31 @@ func TestParseRegistryRef(t *testing.T) {
 		"ghcr.io/:t@" + d,
 		"ghcr.io/a/../b:t@" + d,
 		"ghcr.io/a/b@sha256:short",
+		"ghcr.io#x/a/b",
+		"ghcr.io?x=1/a/b",
+		"user@ghcr.io/a/b",
+		"ghcr.io /a/b",
+		"ghcr.io:abc/a/b",
+		"ghcr.io:/a/b",
+		"ghcr.io:0/a/b",
+		"ghcr.io:65536/a/b",
+		"ghcr.io:5000:6000/a/b",
+		`a.b\c/a/b`,
+		"ghcr.io\t/a/b",
+		"-bad.example/a/b",
+		"bad-.example/a/b",
+		"a..b/a/b",
+		".ghcr.io/a/b",
+		"ghcr.io./a/b",
+		"[::1/a/b",
+		"[::1]x/a/b",
+		"[::1]:/a/b",
+		"[::1%25eth0]/a/b",
+		"[zz]:5000/a/b",
+		"[1.2.3.4]/a/b",
+		"::1/a/b",
+		"gh%63r.io/a/b",
+		"oci://ghcr.io#x/a/b",
 	} {
 		if base, ref, pin, err := ParseRegistryRef(in); err == nil {
 			t.Errorf("%s accepted: %v %v %v", in, base, ref, pin)
