@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -225,7 +226,7 @@ func Label(root *oci.Node, store oci.BlobStore) (bool, error) {
 		return false, nil
 	}
 	dir := "etc/selinux/" + ptype + "/contexts/files/file_contexts"
-	if n := root.Lookup(dir); n == nil || n.Type != oci.TypeFile {
+	if root.File(dir) == nil {
 		return false, nil
 	}
 	open := func(names ...string) (rs []io.Reader, closeAll func(), err error) {
@@ -236,8 +237,8 @@ func Label(root *oci.Node, store oci.BlobStore) (bool, error) {
 			}
 		}
 		for _, name := range names {
-			n := root.Lookup(name)
-			if n == nil || n.Type != oci.TypeFile || n.Size == 0 {
+			n := root.File(name)
+			if n == nil || n.Size == 0 {
 				continue
 			}
 			r, err := store.Open(n.Ref)
@@ -263,6 +264,15 @@ func Label(root *oci.Node, store oci.BlobStore) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	set := func(path string, letter byte, n *oci.Node) {
+		if label := c.Lookup(path, letter); label != "" {
+			if n.Xattrs == nil {
+				n.Xattrs = map[string][]byte{}
+			}
+			n.Xattrs[XattrName] = append([]byte(label), 0)
+		}
+	}
+	links := map[string]string{} // hardlink path -> target
 	var walk func(path string, n *oci.Node)
 	walk = func(path string, n *oci.Node) {
 		if letter, ok := typeLetter[n.Type]; ok {
@@ -270,25 +280,41 @@ func Label(root *oci.Node, store oci.BlobStore) (bool, error) {
 			if p == "" {
 				p = "/"
 			}
-			if label := c.Lookup(p, letter); label != "" {
-				if n.Xattrs == nil {
-					n.Xattrs = map[string][]byte{}
-				}
-				n.Xattrs[XattrName] = append([]byte(label), 0)
-			}
+			set(p, letter, n)
+		} else if n.Type == oci.TypeHardlink {
+			links[path] = n.Target
 		}
 		for name, child := range n.Children {
 			walk(path+"/"+name, child)
 		}
 	}
 	walk("", root)
+	// An ostree-packed image keeps each file as an object under /sysroot and
+	// links the real names to it. The inode takes the label of a real name,
+	// the first in path order, not the label of the object store.
+	paths := make([]string, 0, len(links))
+	for p := range links {
+		if !strings.HasPrefix(p, "/sysroot/") {
+			paths = append(paths, p)
+		}
+	}
+	slices.Sort(paths)
+	done := map[*oci.Node]bool{}
+	for _, p := range paths {
+		n := root.File(links[p])
+		if n == nil || done[n] || !strings.HasPrefix(links[p], "sysroot/") {
+			continue
+		}
+		done[n] = true
+		set(p, '-', n)
+	}
 	return true, nil
 }
 
 // policyType is SELINUXTYPE of an image whose SELinux is not disabled.
 func policyType(root *oci.Node, store oci.BlobStore) string {
-	n := root.Lookup("etc/selinux/config")
-	if n == nil || n.Type != oci.TypeFile {
+	n := root.File("etc/selinux/config")
+	if n == nil {
 		return ""
 	}
 	r, err := store.Open(n.Ref)

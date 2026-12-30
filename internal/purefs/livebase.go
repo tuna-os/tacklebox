@@ -77,15 +77,28 @@ func EnsureLiveUser(root *oci.Node, store oci.BlobStore, name string, uid int) e
 	userHome := &oci.Node{Type: oci.TypeDir, Mode: 0o700, UID: uid, GID: uid, Children: map[string]*oci.Node{}}
 	dir.Children[parts[len(parts)-1]] = userHome
 	if skel := root.Lookup("etc/skel"); skel != nil && skel.Type == oci.TypeDir {
-		copySkel(skel, userHome, uid)
+		copySkel(root, skel, userHome, uid)
 	}
 	return nil
 }
 
+// lookupEtc returns /etc/name as a node that the caller may edit.
 func lookupEtc(root *oci.Node, name string) *oci.Node {
-	n := root.Lookup("etc/" + name)
-	if n == nil || n.Type != oci.TypeFile {
+	return ownFile(root, "etc/"+name)
+}
+
+// ownFile returns the regular file at p as a node that the caller may edit, or
+// nil. A hardlink (ostree-packed images) is first replaced by its own copy of
+// the file, so the edit does not reach the object that it linked to.
+func ownFile(root *oci.Node, p string) *oci.Node {
+	n := root.File(p)
+	if n == nil {
 		return nil
+	}
+	if dir := root.Lookup(path.Dir(p)); dir.Children[path.Base(p)] != n {
+		own := *n
+		n = &own
+		dir.Children[path.Base(p)] = n
 	}
 	return n
 }
@@ -100,13 +113,18 @@ func readFile(store oci.BlobStore, n *oci.Node) (string, error) {
 	return string(b), err
 }
 
-func copySkel(skel, dst *oci.Node, uid int) {
+func copySkel(root, skel, dst *oci.Node, uid int) {
 	for name, c := range skel.Children {
+		if c.Type == oci.TypeHardlink {
+			if c = root.File(c.Target); c == nil {
+				continue
+			}
+		}
 		switch c.Type {
 		case oci.TypeDir:
 			nd := &oci.Node{Type: oci.TypeDir, Mode: c.Mode, UID: uid, GID: uid, Children: map[string]*oci.Node{}}
 			dst.Children[name] = nd
-			copySkel(c, nd, uid)
+			copySkel(root, c, nd, uid)
 		case oci.TypeFile:
 			dst.Children[name] = &oci.Node{Type: oci.TypeFile, Mode: c.Mode, UID: uid, GID: uid, Ref: c.Ref, Size: c.Size}
 		case oci.TypeSymlink:
@@ -615,8 +633,8 @@ func dmAutologinActive(root *oci.Node, store oci.BlobStore, desktop string) bool
 }
 
 func readIfFile(root *oci.Node, store oci.BlobStore, p string) string {
-	n := root.Lookup(p)
-	if n == nil || n.Type != oci.TypeFile {
+	n := root.File(p)
+	if n == nil {
 		return ""
 	}
 	c, err := readFile(store, n)

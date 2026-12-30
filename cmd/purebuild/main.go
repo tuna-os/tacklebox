@@ -686,8 +686,8 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	log.Printf(">>> kernel %s", kver)
 
 	blob := func(p string) (func() (io.ReadCloser, error), error) {
-		n := root.Lookup(p)
-		if n == nil || n.Type != oci.TypeFile {
+		n := root.File(p)
+		if n == nil {
 			return nil, fmt.Errorf("missing in image: %s", p)
 		}
 		return func() (io.ReadCloser, error) { return store.Open(n.Ref) }, nil
@@ -696,7 +696,7 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	if err != nil {
 		return err
 	}
-	initrdOnDisk = root.Lookup("usr/lib/modules/" + kver + "/initramfs.img").Ref
+	initrdOnDisk = root.File("usr/lib/modules/" + kver + "/initramfs.img").Ref
 	if cfg.Initrd != "" {
 		initrdSource = purefs.FileSource(cfg.Initrd)
 		initrdOnDisk = cfg.Initrd
@@ -747,7 +747,7 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	}
 	chain, chainErr := purefs.DetectBootChainForArch(root, effArch)
 	if chainErr == nil && chain.Kind == "sdboot" {
-		sdBootDisk = root.Lookup(chain.SdBoot).Ref
+		sdBootDisk = root.File(chain.SdBoot).Ref
 	} else if chainErr == nil && chain.Kind == "grub2" {
 		log.Printf(">>> boot chain: bootupd shim+GRUB (vendor %s) — image ships no systemd-boot", chain.Vendor)
 	} else if _, err := os.Stat(hostSdBoot); err == nil {
@@ -768,7 +768,7 @@ func runPureBuild(cfg *pureBuildConfig) error {
 		if kp == "" {
 			continue
 		}
-		if n := root.Lookup(kp); n != nil {
+		if n := root.File(kp); n != nil {
 			keepRefs[n.Ref] = true
 		}
 	}
@@ -830,12 +830,12 @@ func runPureBuild(cfg *pureBuildConfig) error {
 			return err
 		}
 		bootDiskFiles = []bootDiskFile{
-			{"/EFI/BOOT/" + bootLoaderName, root.Lookup(chain.Shim).Ref},
-			{"/EFI/BOOT/" + grubEfiName, root.Lookup(chain.Grub).Ref},
+			{"/EFI/BOOT/" + bootLoaderName, root.File(chain.Shim).Ref},
+			{"/EFI/BOOT/" + grubEfiName, root.File(chain.Grub).Ref},
 			{"/EFI/BOOT/grub.cfg", cfgPath},
 		}
 		if chain.MokMgr != "" {
-			bootDiskFiles = append(bootDiskFiles, bootDiskFile{"/EFI/BOOT/" + mokEfiName, root.Lookup(chain.MokMgr).Ref})
+			bootDiskFiles = append(bootDiskFiles, bootDiskFile{"/EFI/BOOT/" + mokEfiName, root.File(chain.MokMgr).Ref})
 		}
 		espExtras = []purefs.EspFile{
 			{Path: "/EFI/" + chain.Vendor + "/grub.cfg", Source: purefs.FileSource(cfgPath)},
@@ -873,7 +873,7 @@ func runPureBuild(cfg *pureBuildConfig) error {
 
 	log.Printf(">>> authoring ISO")
 	if !cfg.UseXorriso {
-		kn := root.Lookup("usr/lib/modules/" + kver + "/vmlinuz")
+		kn := root.File("usr/lib/modules/" + kver + "/vmlinuz")
 		inputs := []purefs.IsoInput{
 			{Path: "/" + livemedia.ReleaseNotesName, Size: int64(len(livemedia.ReleaseNotes)), Source: purefs.StringSource(livemedia.ReleaseNotes)},
 			{Path: "/EFI/efi.img", Size: mustStatSize(espPath), Source: purefs.FileSource(espPath)},
@@ -886,7 +886,7 @@ func runPureBuild(cfg *pureBuildConfig) error {
 			purefs.IsoInput{Path: initrdPath, Size: mustStatSize(initrdOnDisk), Source: initrdSource},
 		)
 		if dtbTreePath != "" {
-			inputs = append(inputs, purefs.IsoInput{Path: devicetreePath, Size: root.Lookup(dtbTreePath).Size, Source: dtbSrc})
+			inputs = append(inputs, purefs.IsoInput{Path: devicetreePath, Size: root.File(dtbTreePath).Size, Source: dtbSrc})
 		}
 		inputs = append(inputs,
 			purefs.IsoInput{Path: "/LiveOS/" + sfsName, Size: mustStatSize(sfsPath), Source: purefs.FileSource(sfsPath)},
@@ -1036,7 +1036,7 @@ func assembleWithXorriso(workdir, out, label, envID, espPath, sfsPath, sfsName s
 			return err
 		}
 	}
-	if err := place(filepath.Join(px, "vmlinuz"), root.Lookup("usr/lib/modules/"+kver+"/vmlinuz").Ref); err != nil {
+	if err := place(filepath.Join(px, "vmlinuz"), root.File("usr/lib/modules/"+kver+"/vmlinuz").Ref); err != nil {
 		return err
 	}
 	// initrd was placed into the ESP already; reuse the ESP staging source
@@ -1047,7 +1047,7 @@ func assembleWithXorriso(workdir, out, label, envID, espPath, sfsPath, sfsName s
 		return err
 	}
 	if dtb := purefs.KernelDevicetree(root, kver); dtb != "" {
-		if err := place(filepath.Join(px, "devicetree"), root.Lookup(dtb).Ref); err != nil {
+		if err := place(filepath.Join(px, "devicetree"), root.File(dtb).Ref); err != nil {
 			return err
 		}
 	}
