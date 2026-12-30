@@ -31,6 +31,10 @@ type Node struct {
 	Devmajor, Devminor int64
 	Xattrs             map[string][]byte
 	Children           map[string]*Node // dirs only
+
+	// hardlinks, set on a tree's root only, holds the paths of its hardlink
+	// nodes so that later layers can preserve their inodes.
+	hardlinks map[string]bool
 }
 
 type NodeType uint8
@@ -266,15 +270,17 @@ func applyLayerFiltered(root *Node, r io.Reader, mediaType string, store BlobSto
 	}
 
 	added := layerNodes{}
+	links := boundLinks(root)
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
+			links.restore(root)
 			return finishLayer(decoded, r)
 		}
 		if err != nil {
 			return err
 		}
-		if err := applyEntry(root, hdr, tr, store, skip, added); err != nil {
+		if err := applyEntry(root, hdr, tr, store, skip, added, links); err != nil {
 			return fmt.Errorf("%s: %w", hdr.Name, err)
 		}
 	}
@@ -352,7 +358,7 @@ func (l layerNodes) hideLowerChildren(dir *Node) {
 	}
 }
 
-func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, skip func(string) bool, added layerNodes) error {
+func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, skip func(string) bool, added layerNodes, links linkSet) error {
 	if skip != nil && hdr.Typeflag == tar.TypeReg && skip(strings.Trim(hdr.Name, "/")) {
 		_, err := io.Copy(io.Discard, body)
 		return err
@@ -413,6 +419,8 @@ func applyEntry(root *Node, hdr *tar.Header, body io.Reader, store BlobStore, sk
 	case tar.TypeLink:
 		node.Type = TypeHardlink
 		node.Target = path.Clean("/" + hdr.Linkname)[1:]
+		// Bind before the node replaces anything: the target may be its own name.
+		links.bind(root, strings.Join(parts, "/"), node)
 	case tar.TypeChar:
 		node.Type = TypeChar
 		node.Devmajor, node.Devminor = hdr.Devmajor, hdr.Devminor
