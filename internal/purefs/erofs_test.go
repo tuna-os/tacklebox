@@ -3,6 +3,7 @@ package purefs
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -216,6 +217,56 @@ func TestErofsRootHasSELinux(t *testing.T) {
 		}
 		if got {
 			t.Error("got true, want false when only user.foo xattr is present")
+		}
+	})
+}
+
+// Compact inodes hold uid, gid and nlink in 16 bits; a larger value must be an
+// error, not a truncation (uid 65536 would become root).
+func TestWriteErofsRejectsFieldsAbove16Bits(t *testing.T) {
+	newRoot := func() *oci.Node {
+		return &oci.Node{Type: oci.TypeDir, Mode: 0o755, Children: map[string]*oci.Node{}}
+	}
+	for _, tc := range []struct {
+		name  string
+		setup func(root *oci.Node)
+		want  string
+	}{
+		{"uid", func(r *oci.Node) { r.UID = 65536 }, "nid 0: uid 65536"},
+		{"gid", func(r *oci.Node) { r.GID = 65537 }, "nid 0: gid 65537"},
+		{"negative-uid", func(r *oci.Node) { r.UID = -1 }, "nid 0: uid -1"},
+		{"nlink", func(r *oci.Node) {
+			r.Children["f"] = &oci.Node{Type: oci.TypeFifo}
+			for i := 0; i < 65535; i++ {
+				r.Children[fmt.Sprintf("l%05d", i)] = &oci.Node{Type: oci.TypeHardlink, Target: "f"}
+			}
+		}, "nid 1: nlink 65536"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newRoot()
+			tc.setup(root)
+			var buf bytes.Buffer
+			err := WriteErofs(root, &oci.MemStore{}, &buf, 0)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tc.want)
+			}
+			if buf.Len() != 0 {
+				t.Errorf("wrote %d bytes before failing", buf.Len())
+			}
+		})
+	}
+
+	t.Run("65535-round-trips", func(t *testing.T) {
+		root := newRoot()
+		root.UID, root.GID = 65535, 65535
+		var buf bytes.Buffer
+		if err := WriteErofs(root, &oci.MemStore{}, &buf, 0); err != nil {
+			t.Fatal(err)
+		}
+		ino := buf.Bytes()[blkSize:] // root is nid 0 in the first meta block
+		uid, gid := binary.LittleEndian.Uint16(ino[24:]), binary.LittleEndian.Uint16(ino[26:])
+		if uid != 65535 || gid != 65535 {
+			t.Errorf("uid=%d gid=%d, want 65535", uid, gid)
 		}
 	})
 }
