@@ -21,7 +21,9 @@ type boundLink struct {
 const maxLinkHops = 40
 
 // bind records the inode that link, about to be put at p, names now. A link
-// with a missing or directory target has none and is left as it is.
+// with a missing or directory target has none and is left as it is. A target
+// that is itself a bound link gives its inode: until restore runs, its path may
+// name another file or none.
 func (s linkSet) bind(root *Node, p string, link *Node) {
 	b := boundLink{link: link}
 	target := link.Target
@@ -32,6 +34,10 @@ func (s linkSet) bind(root *Node, p string, link *Node) {
 		}
 		if n.Type != TypeHardlink {
 			b.inode, b.inodePath = n, target
+			break
+		}
+		if t, ok := s[strings.Join(splitClean(target), "/")]; ok && t.link == n && t.inode != nil {
+			b.inode, b.inodePath = t.inode, t.inodePath
 			break
 		}
 		target = n.Target

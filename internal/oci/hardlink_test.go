@@ -39,11 +39,20 @@ func TestHardlinkSurvivesLaterLayers(t *testing.T) {
 		"replace link and file":  {[]func(*tar.Writer){file("usr/b", "NEW", 0o644), wh("usr/d/.wh.a")}, []string{"usr/c"}},
 		"relink target to other": {[]func(*tar.Writer){file("usr/n", "NEW", 0o644), hardlink("usr/d/a", "usr/n")}, []string{"usr/b", "usr/c"}},
 		"self link":              {[]func(*tar.Writer){hardlink("usr/d/a", "usr/d/a")}, []string{"usr/d/a", "usr/b", "usr/c"}},
+		// A new link to a link gets the inode that link holds, not whatever
+		// its target path names by then.
+		"link to link after replace":    {[]func(*tar.Writer){file("usr/d/a", "NEW", 0o644), hardlink("usr/e", "usr/b")}, []string{"usr/b", "usr/c", "usr/e"}},
+		"link to link over directory":   {[]func(*tar.Writer){file("usr/d", "x", 0o644), hardlink("usr/e", "usr/b")}, []string{"usr/b", "usr/c", "usr/e"}},
+		"relink target then link to it": {[]func(*tar.Writer){file("usr/d/a", "NEW", 0o644), hardlink("usr/d/a", "usr/b"), hardlink("usr/e", "usr/d/a")}, []string{"usr/d/a", "usr/b", "usr/c", "usr/e"}},
+		"self link of link":             {[]func(*tar.Writer){file("usr/d/a", "NEW", 0o644), hardlink("usr/b", "usr/b")}, []string{"usr/b", "usr/c"}},
+		"link to link then replace it":  {[]func(*tar.Writer){file("usr/d/a", "NEW", 0o644), hardlink("usr/e", "usr/b"), file("usr/b", "NEW", 0o644)}, []string{"usr/c", "usr/e"}},
+		"whiteout, link, replace link":  {[]func(*tar.Writer){wh("usr/d/.wh.a"), hardlink("usr/e", "usr/b"), file("usr/b", "NEW", 0o644)}, []string{"usr/c", "usr/e"}},
 	} {
 		// In one layer on top of the base, and in the base layer itself.
 		for _, sameLayer := range []bool{false, true} {
 			if sameLayer && (name == "whiteout target" || name == "whiteout directory" || name == "opaque directory" ||
-				name == "whiteout middle link" || name == "whiteout two names" || name == "replace link and file") {
+				name == "whiteout middle link" || name == "whiteout two names" || name == "replace link and file" ||
+				name == "whiteout, link, replace link") {
 				continue // whiteouts only hide lower layers
 			}
 			t.Run(name+map[bool]string{true: " same layer"}[sameLayer], func(t *testing.T) {
