@@ -94,3 +94,25 @@ func (s linkSet) restore(root *Node) {
 	// Replaced, not edited: a cloned tree may share the old map.
 	root.hardlinks = live
 }
+
+// File returns the regular file at p, following hardlinks to the node that
+// holds the contents. ostree-packed images store every file this way, as a
+// link to an object under sysroot/ostree. It returns nil when p is missing,
+// is not a file or a hardlink to one, or the links form a cycle.
+func (n *Node) File(p string) *Node {
+	for range maxLinkHops {
+		c := n.Lookup(p)
+		if c == nil {
+			return nil
+		}
+		switch c.Type {
+		case TypeFile:
+			return c
+		case TypeHardlink:
+			p = c.Target
+		default:
+			return nil
+		}
+	}
+	return nil
+}

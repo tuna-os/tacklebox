@@ -50,8 +50,13 @@ func BuildInitrdOverlay(root *oci.Node, store oci.BlobStore, kver string, module
 	}
 	found := 0
 	err := modRoot.Walk(func(p string, n *oci.Node) error {
-		if n.Type != oci.TypeFile {
+		if n.Type != oci.TypeFile && n.Type != oci.TypeHardlink {
 			return nil
+		}
+		if n.Type == oci.TypeHardlink {
+			if n = root.File(n.Target); n == nil {
+				return nil
+			}
 		}
 		base := path.Base(p)
 		name := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(base, ".zst"), ".gz"), ".xz")

@@ -102,3 +102,44 @@ func TestLabelOnlyWhenTheImageHasAnEnabledPolicy(t *testing.T) {
 		}
 	}
 }
+
+// In an ostree-packed image the inode sits under /sysroot and takes the label
+// of the real name that links to it (tuna-os/tacklebox#647).
+func TestLabelOstreePacked(t *testing.T) {
+	store := &oci.MemStore{}
+	dir := func(children map[string]*oci.Node) *oci.Node {
+		return &oci.Node{Type: oci.TypeDir, Children: children}
+	}
+	file := func(body string) *oci.Node {
+		ref, n, err := store.Put(strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &oci.Node{Type: oci.TypeFile, Ref: ref, Size: n}
+	}
+	link := func(to string) *oci.Node {
+		return &oci.Node{Type: oci.TypeHardlink, Target: "sysroot/objects/" + to}
+	}
+	obj := file("x")
+	root := dir(map[string]*oci.Node{
+		"sysroot": dir(map[string]*oci.Node{"objects": dir(map[string]*oci.Node{
+			"config":   file("SELINUXTYPE=targeted\n"),
+			"contexts": file("/.* system_u:object_r:default_t:s0\n/usr/bin/true system_u:object_r:bin_t:s0\n"),
+			"true":     obj,
+		})}),
+		"etc": dir(map[string]*oci.Node{"selinux": dir(map[string]*oci.Node{
+			"config": link("config"),
+			"targeted": dir(map[string]*oci.Node{"contexts": dir(map[string]*oci.Node{
+				"files": dir(map[string]*oci.Node{"file_contexts": link("contexts")}),
+			})}),
+		})}),
+		"usr": dir(map[string]*oci.Node{"bin": dir(map[string]*oci.Node{"true": link("true")})}),
+	})
+	ok, err := Label(root, store)
+	if err != nil || !ok {
+		t.Fatalf("Label = %v, %v", ok, err)
+	}
+	if got := string(obj.Xattrs[XattrName]); got != "system_u:object_r:bin_t:s0\x00" {
+		t.Errorf("label = %q", got)
+	}
+}

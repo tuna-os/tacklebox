@@ -135,8 +135,8 @@ var (
 )
 
 func observedNodeBytes(root *oci.Node, store oci.BlobStore, path string, limit int64) ([]byte, FileObservation, error) {
-	node := root.Lookup(path)
-	if node == nil || node.Type != oci.TypeFile || node.Size <= 0 || node.Size > limit {
+	node := root.File(path)
+	if node == nil || node.Size <= 0 || node.Size > limit {
 		return nil, FileObservation{}, fmt.Errorf("observation: unavailable regular file")
 	}
 	reader, err := store.Open(node.Ref)
@@ -152,8 +152,8 @@ func observedNodeBytes(root *oci.Node, store oci.BlobStore, path string, limit i
 }
 
 func observedNodeHash(root *oci.Node, store oci.BlobStore, path string) (*FileObservation, error) {
-	node := root.Lookup(path)
-	if node == nil || node.Type != oci.TypeFile || node.Size <= 0 {
+	node := root.File(path)
+	if node == nil || node.Size <= 0 {
 		return nil, fmt.Errorf("observation: unavailable regular file")
 	}
 	reader, err := store.Open(node.Ref)

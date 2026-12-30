@@ -327,7 +327,7 @@ func embeddedInstallerRecipe(root *oci.Node, store oci.BlobStore, in offlineMedi
 	if n == nil {
 		return nil, nil, nil
 	}
-	if n.Type != oci.TypeFile {
+	if n = ownFile(root, InstallerRecipeTreePath); n == nil {
 		return nil, nil, fmt.Errorf("live marker files: installer recipe is not a regular file")
 	}
 	body, err := readFile(store, n)

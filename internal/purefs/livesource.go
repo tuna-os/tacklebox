@@ -81,7 +81,7 @@ func WriteLiveSourceReceipt(root *oci.Node, store oci.BlobStore, in LiveSourceIn
 	if n == nil {
 		return fmt.Errorf("live-source receipt: applied overlay carries no %s", LiveSourceReceiptPath)
 	}
-	if n.Type != oci.TypeFile {
+	if n = root.File(LiveSourceReceiptPath); n == nil {
 		return fmt.Errorf("live-source receipt: overlay %s is not a regular file", LiveSourceReceiptPath)
 	}
 	body, err := readFile(store, n)
