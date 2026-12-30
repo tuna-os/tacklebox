@@ -11,8 +11,8 @@ import (
 func hostTree(t *testing.T, without ...string) (*oci.Node, *oci.MemStore) {
 	files := map[string]string{
 		"usr/share/wayland-sessions/plasma.desktop": "",
-		"usr/bin/flatpak":                           "",
-		"home/liveuser/.bashrc":                     "",
+		"usr/bin/flatpak":       "",
+		"home/liveuser/.bashrc": "",
 	}
 	for _, p := range without {
 		delete(files, p)
