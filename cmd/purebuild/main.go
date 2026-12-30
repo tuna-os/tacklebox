@@ -555,6 +555,15 @@ func runPureBuild(cfg *pureBuildConfig) error {
 		return err
 	}
 
+	if k := kitOf(cfg); k != nil {
+		if client == nil {
+			return fmt.Errorf("an installer kit cannot be combined with --rootfs-tar")
+		}
+		if err := addInstallerKit(cfg, k, root, store, client, resolvedDigest); err != nil {
+			return fmt.Errorf("installer kit: %w", err)
+		}
+	}
+
 	// Offline installation sources (Fisherman MediaInput v1), mirroring the
 	// browser build: when the BuildRequest pins exact source identity, the
 	// live root carries the live-iso-mode opt-in plus media-input.json, and
@@ -575,7 +584,7 @@ func runPureBuild(cfg *pureBuildConfig) error {
 		if err != nil {
 			return fmt.Errorf("payload %s: %w", p.Image, err)
 		}
-	} else if purefs.ShouldEmbedOfflineLayout(cfg.Request) {
+	} else if kitOf(cfg) != nil || purefs.ShouldEmbedOfflineLayout(cfg.Request) {
 		if manifest == nil || client == nil {
 			// --rootfs-tar path: a pre-customized tree with no resolved
 			// manifest, so there is nothing verifiable to embed.

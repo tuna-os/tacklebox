@@ -474,3 +474,9 @@ push would need `packages: write`); the build + verify run is the artifact.
 | Boot stalls at `dracut-initqueue` on a live ISO  | `internal/kernelcmdline` (`Live`) — overlay flag syntax |
 | Two envs end up with the same content            | bootc upstream bug; see TODO.md §Bugs   |
 | `tacklebox verify` flags something               | The check name maps 1:1 to a section of `cmd/tacklebox/verify.go` |
+
+A custom image with a desktop can instead start itself and still install: a
+BuildRequest `installerKit` adds TunaOS's installer Flatpak, taken from a
+published live overlay, to the image's own live tree, and embeds that same
+image for offline install (`internal/purefs/installerkit.go`). It needs
+flatpak in the image; `payload` covers images that have no desktop.
