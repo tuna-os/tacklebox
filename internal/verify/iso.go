@@ -85,7 +85,7 @@ func (r *XorrisoISOReader) ReadBLSEntries(fatImg string) ([]BLSEntry, error) {
 		}
 		body, err := r.Runner.Output("mtype", "-i", fatImg, line)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("read BLS entry %s: %w", line, err)
 		}
 		e := ParseBLSEntry(string(body))
 		e.Name = filepath.Base(line)
