@@ -873,7 +873,7 @@ func runPureBuild(cfg *pureBuildConfig) error {
 
 	log.Printf(">>> authoring ISO")
 	if !cfg.UseXorriso {
-		kn := root.Lookup("usr/lib/modules/" + kver + "/vmlinuz")
+		kn := root.File("usr/lib/modules/" + kver + "/vmlinuz")
 		inputs := []purefs.IsoInput{
 			{Path: "/" + livemedia.ReleaseNotesName, Size: int64(len(livemedia.ReleaseNotes)), Source: purefs.StringSource(livemedia.ReleaseNotes)},
 			{Path: "/EFI/efi.img", Size: mustStatSize(espPath), Source: purefs.FileSource(espPath)},
