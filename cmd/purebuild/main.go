@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +92,15 @@ func parseImageRef(image string) (repo, tag, envID string, err error) {
 	}
 	envID = filepath.Base(repo) + "-" + tag
 	return repo, tag, envID, nil
+}
+
+// trimRegistryHost drops the host of registry from the front of repo.
+func trimRegistryHost(repo, registry string) string {
+	u, err := url.Parse(registry)
+	if err != nil || u.Host == "" {
+		return repo
+	}
+	return strings.TrimPrefix(repo, u.Host+"/")
 }
 
 // stringList is a repeatable string flag.
@@ -226,6 +236,9 @@ func resolveAndVerifyRequest(c *oci.Client, cfg *pureBuildConfig) (repo, tag, en
 	if err != nil {
 		return "", "", "", nil, "", err
 	}
+	// The client already talks to the registry, so the repository path does
+	// not repeat its host (quay.io/org/name; ghcr.io is normalized above).
+	repo = trimRegistryHost(repo, c.Base)
 	plat := cfg.Platform
 	if plat == "" {
 		if cfg.Request != nil && cfg.Request.Target != nil && cfg.Request.Target.Platform != "" {
