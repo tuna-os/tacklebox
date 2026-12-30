@@ -256,3 +256,28 @@ func TestVerifyISOReader_Failures(t *testing.T) {
 		}
 	})
 }
+
+type mtypeFailRunner struct{}
+
+func (mtypeFailRunner) Run(string, ...string) error { return nil }
+
+func (mtypeFailRunner) Output(name string, args ...string) ([]byte, error) {
+	if name == "mdir" {
+		return []byte("::/loader/entries/a.conf\n::/loader/entries/b.conf\n"), nil
+	}
+	if strings.HasSuffix(args[len(args)-1], "b.conf") {
+		return nil, errors.New("mtype failed")
+	}
+	return []byte("title a\nlinux /a\ninitrd /b\n"), nil
+}
+
+func TestXorrisoISOReader_ReadBLSEntries_UnreadableEntry(t *testing.T) {
+	reader := NewXorrisoISOReader("test.iso", mtypeFailRunner{})
+	entries, err := reader.ReadBLSEntries("esp.img")
+	if err == nil {
+		t.Fatalf("expected error for unreadable entry, got entries %+v", entries)
+	}
+	if !strings.Contains(err.Error(), "b.conf") {
+		t.Errorf("error does not name the unreadable entry: %v", err)
+	}
+}
