@@ -284,6 +284,16 @@ func WriteErofs(root *oci.Node, store oci.BlobStore, w io.Writer, buildTime int6
 		b := head[off:]
 		le.PutUint16(b[0:], 0) // compact | FLAT_PLAIN
 		le.PutUint16(b[4:], mode)
+		// Compact inodes have 16-bit nlink, uid and gid: refuse rather than
+		// truncate (uid 65536 would become root).
+		for _, f := range []struct {
+			name  string
+			value int64
+		}{{"nlink", int64(in.nlink)}, {"uid", int64(in.node.UID)}, {"gid", int64(in.node.GID)}} {
+			if f.value < 0 || f.value > 0xffff {
+				return fmt.Errorf("nid %d: %s %d does not fit in compact inode", in.nid, f.name, f.value)
+			}
+		}
 		le.PutUint16(b[6:], uint16(in.nlink))
 		if in.size > 0xffffffff {
 			return fmt.Errorf("file too large for compact inode: %d", in.size)
