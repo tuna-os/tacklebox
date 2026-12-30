@@ -67,6 +67,9 @@ type BuildRequest struct {
 	Options         BuildOptions    `json:"options,omitempty"`
 	CatalogVersion  string          `json:"catalogVersion,omitempty"`
 	QualificationID string          `json:"qualificationId,omitempty"`
+	// Payload is the system the installer on the media installs, when it is
+	// not Image. Image must then be a curated target with an installer.
+	Payload *PayloadSource `json:"payload,omitempty"`
 }
 
 // NormalizeImageRef strips a leading "ghcr.io/" registry hostname prefix when
@@ -201,6 +204,15 @@ func (r *BuildRequest) Validate() error {
 	}
 	if strings.TrimSpace(r.Registry) == "" {
 		r.Registry = DefaultRegistry
+	}
+
+	if r.Payload != nil {
+		if r.CustomImage {
+			return fmt.Errorf("a payload needs a curated live image: a customImage build request has no installer")
+		}
+		if err := r.Payload.Validate(); err != nil {
+			return err
+		}
 	}
 
 	if r.CustomImage {

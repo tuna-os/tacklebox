@@ -206,6 +206,14 @@ the stored manifest had the correct digest and 10,834 bytes, while its
 index descriptor omitted `size`. Keep the installer's descriptor checks
 unchanged; the producer must supply the complete descriptor.
 
+A BuildRequest `payload` separates the live system from the installed one
+(tuna-os/escape-hatch#1000). `image` must be a curated target whose live
+overlay carries an installer. The layout then holds the payload image, not
+`image`. `purefs.ProbeLayout` reads the payload's bootloader, backend and
+filesystem from its files, and refuses an image that shows none.
+`purefs.WriteInstallerPayload` points the live system's catalog and recipe at
+it. The browser builder does not do this yet.
+
 ## Live media security limitations
 
 Per-env, combined, delta and offline-store squashfs entries of an image that ships a policy

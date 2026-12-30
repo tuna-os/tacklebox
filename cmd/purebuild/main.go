@@ -467,12 +467,16 @@ func runPureBuild(cfg *pureBuildConfig) error {
 		if err := os.MkdirAll(retainDir, 0o755); err != nil {
 			return err
 		}
-		c.RetainLayer = func(d oci.Descriptor, body io.ReadCloser) (io.ReadCloser, error) {
+		retain := func(d oci.Descriptor, body io.ReadCloser) (io.ReadCloser, error) {
 			p, rerr := retainBlob(d.Digest, body, d.Size)
 			if rerr != nil {
 				return nil, rerr
 			}
 			return os.Open(p)
+		}
+		// With a payload, the layout embeds its layers, not these.
+		if payloadOf(cfg) == nil {
+			c.RetainLayer = retain
 		}
 		log.Printf(">>> unpacking %d layers", len(manifest.Layers))
 		root, err = c.Unpack(ref, manifest, store, func(i, n int) {
@@ -562,7 +566,16 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	// at all, keep their existing media shape.
 	var offlineLayout []purefs.IsoInput
 	var offlineMediaJSON []byte
-	if purefs.ShouldEmbedOfflineLayout(cfg.Request) {
+	if p := payloadOf(cfg); p != nil {
+		if client == nil {
+			return fmt.Errorf("a payload cannot be combined with --rootfs-tar")
+		}
+		var err error
+		offlineLayout, offlineMediaJSON, err = embedPayload(cfg, p, root, store, client.HTTP, retainBlob, retained)
+		if err != nil {
+			return fmt.Errorf("payload %s: %w", p.Image, err)
+		}
+	} else if purefs.ShouldEmbedOfflineLayout(cfg.Request) {
 		if manifest == nil || client == nil {
 			// --rootfs-tar path: a pre-customized tree with no resolved
 			// manifest, so there is nothing verifiable to embed.
