@@ -25,6 +25,9 @@ func loadBuildRecipe(recipePath string) (recipe.MediaRecipe, []*install.RemoraMa
 	if len(r.BootableEnvironments) == 0 {
 		return recipe.MediaRecipe{}, nil, fmt.Errorf("recipe %s has no bootable_environments", recipePath)
 	}
+	if err := r.ValidateEnvIDs(); err != nil {
+		return recipe.MediaRecipe{}, nil, fmt.Errorf("recipe %s: %w", recipePath, err)
+	}
 	if r.Size == "" {
 		return recipe.MediaRecipe{}, nil, fmt.Errorf("recipe %s missing size", recipePath)
 	}
