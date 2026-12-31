@@ -112,3 +112,24 @@ func TestOfflinePayloadMarshal_RoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateEnvIDs(t *testing.T) {
+	envs := func(ids ...string) MediaRecipe {
+		var r MediaRecipe
+		for _, id := range ids {
+			r.BootableEnvironments = append(r.BootableEnvironments, BootableEnvironment{ID: id})
+		}
+		return r
+	}
+	if err := envs("aurora", "bazzite-deck-kde", "f42_x.1", "..a").ValidateEnvIDs(); err != nil {
+		t.Errorf("valid ids rejected: %v", err)
+	}
+	for _, ids := range [][]string{
+		{""}, {"."}, {".."}, {"a/b"}, {`a\b`}, {"a b"}, {"a\tb"}, {"a\n"}, {"a\x00"}, {"a\x7f"},
+		{"ok", "ok"},
+	} {
+		if err := envs(ids...).ValidateEnvIDs(); err == nil {
+			t.Errorf("ids %q accepted", ids)
+		}
+	}
+}

@@ -75,6 +75,9 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	if len(r.BootableEnvironments) == 0 {
 		return fmt.Errorf("recipe %s has no bootable_environments", recipePath)
 	}
+	if err := r.ValidateEnvIDs(); err != nil {
+		return fmt.Errorf("recipe %s: %w", recipePath, err)
+	}
 
 	// Validate target shape: must be /dev/* or a file path.
 	isBlockDev := strings.HasPrefix(targetArg, "/dev/")
@@ -314,6 +317,7 @@ func updateEnvBootc(env recipe.BootableEnvironment, r recipe.MediaRecipe, storeM
 
 	// Re-write BLS entries; overwrite any existing ones for this env, with
 	// the same options and device tree installEnvBootc gives them.
+	written := map[string]bool{}
 	for _, mode := range env.Modes {
 		id := fmt.Sprintf("%s-%s", env.ID, mode)
 		options := envBootOptions(kernelcmdline.Build(env.ID, mode, backend, blockdev.UsbSafe, ostreeBootcsum), boot, r)
@@ -321,6 +325,10 @@ func updateEnvBootc(env recipe.BootableEnvironment, r recipe.MediaRecipe, storeM
 		if err := install.WriteBLSEntry(espMount, id, envTitle(env, string(mode)), "/EFI/"+env.ID+"/vmlinuz", "/EFI/"+env.ID+"/initrd.img", envDevicetree(boot, "/EFI/"+env.ID+"/devicetree"), options, isDefault); err != nil {
 			return err
 		}
+		written[id+".conf"] = true
+	}
+	if err := removeStaleBLSEntries(espMount, env.ID, written); err != nil {
+		return err
 	}
 
 	if err := track("provision:"+env.ID, func() error {
@@ -330,5 +338,34 @@ func updateEnvBootc(env recipe.BootableEnvironment, r recipe.MediaRecipe, storeM
 	}
 
 	fmt.Printf(">>> Updated %s (kernel=%s)\n", env.ID, boot.Kver)
+	return nil
+}
+
+// removeStaleBLSEntries removes the BLS entries of a block env's modes that
+// the recipe no longer lists: they can name an ostree deployment that the
+// reinstall removed. With nothing written, it keeps the old entries so the
+// env stays in the boot menu.
+func removeStaleBLSEntries(espMount, envID string, written map[string]bool) error {
+	if len(written) == 0 {
+		return nil
+	}
+	entriesDir := filepath.Join(espMount, "loader", "entries")
+	files, err := os.ReadDir(entriesDir)
+	if err != nil {
+		return fmt.Errorf("read BLS entries dir: %w", err)
+	}
+	for _, f := range files {
+		name := f.Name()
+		// Block envs never write "<id>.conf", and that name can be another
+		// env's entry: "gnome-live.conf" is env "gnome" in live mode.
+		if f.IsDir() || written[name] || name == envID+".conf" || !belongsToEnv(name, envID) {
+			continue
+		}
+		path := filepath.Join(entriesDir, name)
+		fmt.Printf(">>> Removing BLS entry: %s\n", path)
+		if err := runner.Run("sudo", "rm", "-f", path); err != nil {
+			return fmt.Errorf("remove stale BLS entry %s: %w", path, err)
+		}
+	}
 	return nil
 }

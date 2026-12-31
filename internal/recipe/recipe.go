@@ -3,6 +3,8 @@ package recipe
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
+	"unicode"
 )
 
 type SharedStore struct {
@@ -170,4 +172,26 @@ type MediaRecipe struct {
 	// so CI boot gates get serial markers, or debug flags — without
 	// rebuilding the image (tuna-os/tacklebox#86 item 4).
 	Kargs []string `json:"kargs,omitempty"`
+}
+
+// ValidateEnvIDs rejects env IDs that are unsafe as a single path component,
+// and duplicates. Each ID names tbox-install/<id> and EFI/<id> on the media,
+// which are deleted as root, so an empty or dot ID would take every env.
+func (r MediaRecipe) ValidateEnvIDs() error {
+	seen := map[string]bool{}
+	for i, env := range r.BootableEnvironments {
+		id := env.ID
+		bad := func(c rune) bool {
+			return c == '/' || c == '\\' || unicode.IsSpace(c) || unicode.IsControl(c)
+		}
+		if id == "" || id == "." || id == ".." || strings.IndexFunc(id, bad) >= 0 {
+			return fmt.Errorf("bootable_environments[%d]: invalid env id %q: it must not be empty, \".\" or \"..\", "+
+				"or contain a path separator, whitespace or a control character", i, id)
+		}
+		if seen[id] {
+			return fmt.Errorf("bootable_environments[%d]: duplicate env id %q", i, id)
+		}
+		seen[id] = true
+	}
+	return nil
 }

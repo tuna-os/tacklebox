@@ -33,6 +33,9 @@ func loadRecipe(path string) (recipe.MediaRecipe, error) {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return r, fmt.Errorf("parse recipe %s: %w", path, err)
 	}
+	if err := r.ValidateEnvIDs(); err != nil {
+		return r, fmt.Errorf("recipe %s: %w", path, err)
+	}
 	return r, nil
 }
 
@@ -131,8 +134,15 @@ func confirmMutation(target, summary string, assumeYes bool) error {
 // created itself. A symbolic link at one of them would send the privileged
 // mkdir, cp and rm that follow to a path on the host instead of the media.
 // Components that do not exist yet are fine: they are created below a
-// directory that was just checked.
+// directory that was just checked. Each rel element must name exactly one
+// entry: an empty, "." or ".." element would move the result up or leave it on
+// the parent, and the caller may delete it.
 func mediaSubpath(base string, rel ...string) (string, error) {
+	for _, name := range rel {
+		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+			return "", fmt.Errorf("invalid media path component %q below %s", name, base)
+		}
+	}
 	p := base
 	for i, name := range rel {
 		p = filepath.Join(p, name)
