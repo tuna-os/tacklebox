@@ -424,9 +424,10 @@ func TestComputePartitions(t *testing.T) {
 		if parts[0].Size != "+2G" {
 			t.Errorf("ESP override lost: %q", parts[0].Size)
 		}
-		// Persist override -> not remainder, store fills the middle: 40-2-8=30
-		if parts[1].Size != "+30G" {
-			t.Errorf("STORE = %q, want +30G", parts[1].Size)
+		// Persist override -> not remainder, store fills the middle:
+		// 40G-2G-8G, less 2M for the GPT.
+		if parts[1].Size != "+30718M" {
+			t.Errorf("STORE = %q, want +30718M", parts[1].Size)
 		}
 		if parts[2].Size != "+8G" {
 			t.Errorf("PERSIST = %q, want +8G", parts[2].Size)
@@ -608,5 +609,99 @@ func TestLiveKernelCmdlineEscapesSpaces(t *testing.T) {
 	// contain the raw label with a space.
 	if strings.Contains(got, "CDLABEL=TunaOS Yellowfin") {
 		t.Fatalf("raw space survived: %q", got)
+	}
+}
+
+func TestComputePartitionsOverridePrecision(t *testing.T) {
+	overrides := []struct {
+		name  string
+		index int
+		set   func(*recipe.Partitions, string)
+	}{
+		{"esp", 0, func(p *recipe.Partitions, v string) { p.ESP = v }},
+		{"store", 1, func(p *recipe.Partitions, v string) { p.Store = v }},
+		{"persist", 2, func(p *recipe.Partitions, v string) { p.Persist = v }},
+	}
+	cases := []struct {
+		in   string
+		want string // empty means an error is expected
+	}{
+		{"512M", "+512M"},
+		{"1536M", "+1536M"},
+		{"2G", "+2G"},
+		{"2048M", "+2G"},
+		{"1M", "+1M"},
+		{"1025K", "+2M"}, // rounded up, never down
+		{"1023K", ""},
+		{"1K", ""},
+	}
+	for _, o := range overrides {
+		for _, tc := range cases {
+			t.Run(o.name+"/"+tc.in, func(t *testing.T) {
+				r := recipe.MediaRecipe{Size: "30G"}
+				o.set(&r.Partitions, tc.in)
+				parts, err := computePartitions(r)
+				if tc.want == "" {
+					if err == nil || !strings.Contains(err.Error(), "partitions."+o.name) {
+						t.Fatalf("want partitions.%s error, got parts=%v err=%v", o.name, parts, err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if got := parts[o.index].Size; got != tc.want {
+					t.Errorf("size = %q, want %q", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// sgdisk starts the first partition at 1 MiB and keeps a backup GPT at the end
+// of the disk, so explicit and computed sizes must leave 2 MiB free.
+func TestComputePartitionsLeavesRoomForGPT(t *testing.T) {
+	cases := []struct {
+		name, size, esp, persist string
+	}{
+		{"sub-GiB esp and persist", "30G", "1536M", "1536M"},
+		{"half-GiB esp and persist", "30G", "512M", "512M"},
+		{"whole-GiB persist", "30G", "", "2G"},
+		{"size not a whole MiB", "31457281K", "", "2G"},
+		{"smallest accepted size", "6146M", "", "2G"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parts, err := computePartitions(recipe.MediaRecipe{
+				Size:       tc.size,
+				Partitions: recipe.Partitions{ESP: tc.esp, Persist: tc.persist},
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			var used uint64
+			for _, p := range parts {
+				b, ok := parseSize(strings.TrimPrefix(p.Size, "+"))
+				if !ok {
+					t.Fatalf("partition %s: unparseable size %q", p.Label, p.Size)
+				}
+				used += b
+			}
+			total, _ := parseSize(tc.size)
+			if used > total-2<<20 {
+				t.Errorf("partitions %v use %d bytes of %d, no room for the GPT", parts, used, total)
+			}
+		})
+	}
+}
+
+func TestComputePartitionsTooSmallReportsExactSizes(t *testing.T) {
+	_, err := computePartitions(recipe.MediaRecipe{
+		Size:       "6G",
+		Partitions: recipe.Partitions{ESP: "1536M", Persist: "1536M"},
+	})
+	want := "need at least 6146M (ESP 1536M + store 3G + persist 1536M + GPT 2M)"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("error = %v, want it to contain %q", err, want)
 	}
 }
