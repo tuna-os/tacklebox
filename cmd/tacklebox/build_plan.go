@@ -49,6 +49,9 @@ const (
 	// Minimum store size we'll accept. Anything smaller can't hold even a
 	// single bootc deployment.
 	minStoreBytes uint64 = 3 << 30 // 3 GiB
+	// Space for the GPT: sgdisk starts the first partition at 1 MiB and
+	// keeps a backup table at the end of the disk.
+	gptReserveBytes uint64 = 2 << 20 // 2 MiB
 )
 
 // computePartitions derives the disk layout from the recipe's total size,
@@ -81,10 +84,7 @@ func computePartitions(r recipe.MediaRecipe) ([]blockdev.Partition, error) {
 		if rounded, fits := addSizes(b, mib-1); fits {
 			b = rounded / mib * mib
 		}
-		if b%(1<<30) == 0 {
-			return fmt.Sprintf("+%dG", b>>30), b, nil
-		}
-		return fmt.Sprintf("+%dM", b/mib), b, nil
+		return "+" + formatSize(b), b, nil
 	}
 
 	espSpec, esp, err := resolve(r.Partitions.ESP, "+1G", espBytes)
@@ -107,15 +107,30 @@ func computePartitions(r recipe.MediaRecipe) ([]blockdev.Partition, error) {
 			return nil, fmt.Errorf("partitions.store: %w", err)
 		}
 	} else {
-		// Sized so persist gets its target as remainder.
-		need, fits := addSizes(esp, persist, minStoreBytes)
-		if !fits || total < need {
-			return nil, fmt.Errorf(
-				"recipe size %s is too small: need at least %d GiB (ESP %d + store %d + persist %d)",
-				r.Size, need>>30, esp>>30, minStoreBytes>>30, persist>>30)
+		// Sized so persist gets its target as remainder. A pinned persist
+		// needs the GPT reserved here; a remainder persist absorbs it.
+		var reserve uint64
+		if !persistIsRemainder {
+			reserve = gptReserveBytes
 		}
-		store := total - esp - persist
-		storeSpec = fmt.Sprintf("+%dG", store>>30)
+		need, fits := addSizes(esp, persist, minStoreBytes, reserve)
+		if !fits || total < need {
+			detail := fmt.Sprintf("ESP %s + store %s + persist %s",
+				formatSize(esp), formatSize(minStoreBytes), formatSize(persist))
+			if reserve > 0 {
+				detail += " + GPT " + formatSize(reserve)
+			}
+			return nil, fmt.Errorf("recipe size %s is too small: need at least %s (%s)",
+				r.Size, formatSize(need), detail)
+		}
+		store := total - esp - persist - reserve
+		if persistIsRemainder {
+			// Whole GiB; persist takes what is left over.
+			store = store >> 30 << 30
+		} else {
+			store = store >> 20 << 20
+		}
+		storeSpec = "+" + formatSize(store)
 	}
 
 	parts := []blockdev.Partition{
@@ -219,6 +234,15 @@ func addSizes(sizes ...uint64) (sum uint64, ok bool) {
 		}
 	}
 	return sum, true
+}
+
+// formatSize renders a byte count in the form parseSize and sgdisk accept: in
+// GiB when it is a whole number of GiB, otherwise in MiB.
+func formatSize(b uint64) string {
+	if b%(1<<30) == 0 {
+		return fmt.Sprintf("%dG", b>>30)
+	}
+	return fmt.Sprintf("%dM", b>>20)
 }
 
 // parseSize accepts forms like "32G", "16384M", "1T", "500K" (decimal G=2^30 here
