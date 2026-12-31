@@ -831,7 +831,9 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	// installer does: under the live policy chpasswd cannot write the new
 	// system's password file, so the install fails at the last step. The
 	// installed system keeps its own policy.
-	installs := kitOf(cfg) != nil || (cfg.Request != nil && cfg.Request.Payload != nil)
+	// A catalog request names a TunaOS live image, which carries the
+	// installer. A custom image does only with the installer kit.
+	installs := cfg.Request != nil && (!cfg.Request.CustomImage || cfg.Request.InstallerKit != nil)
 	liveKargs = livemedia.SelinuxKargs(liveKargs, labelled, cfg.Permissive || installs)
 	kargs := purefs.AppendKargs(liveKargs, imageKargs)
 	kernelPath := livemedia.KernelPath(envID)
