@@ -70,9 +70,21 @@ func computePartitions(r recipe.MediaRecipe) ([]blockdev.Partition, error) {
 		if !ok {
 			return "", 0, fmt.Errorf("invalid partition size %q", field)
 		}
-		// Re-emit in sgdisk +SIZE form. Use GiB precision since sgdisk
-		// rounds to sector alignment anyway.
-		return fmt.Sprintf("+%dG", b>>30), b, nil
+		// Re-emit in sgdisk +SIZE form, in MiB unless the value is a whole
+		// number of GiB. The returned byte count matches the emitted size.
+		const mib = 1 << 20
+		if b < mib {
+			return "", 0, fmt.Errorf("partition size %q is below the 1 MiB minimum", field)
+		}
+		// Round up to a whole MiB. A value too close to the uint64 limit to
+		// round is left alone; the size check below rejects it.
+		if rounded, fits := addSizes(b, mib-1); fits {
+			b = rounded / mib * mib
+		}
+		if b%(1<<30) == 0 {
+			return fmt.Sprintf("+%dG", b>>30), b, nil
+		}
+		return fmt.Sprintf("+%dM", b/mib), b, nil
 	}
 
 	espSpec, esp, err := resolve(r.Partitions.ESP, "+1G", espBytes)

@@ -610,3 +610,49 @@ func TestLiveKernelCmdlineEscapesSpaces(t *testing.T) {
 		t.Fatalf("raw space survived: %q", got)
 	}
 }
+
+func TestComputePartitionsOverridePrecision(t *testing.T) {
+	overrides := []struct {
+		name  string
+		index int
+		set   func(*recipe.Partitions, string)
+	}{
+		{"esp", 0, func(p *recipe.Partitions, v string) { p.ESP = v }},
+		{"store", 1, func(p *recipe.Partitions, v string) { p.Store = v }},
+		{"persist", 2, func(p *recipe.Partitions, v string) { p.Persist = v }},
+	}
+	cases := []struct {
+		in   string
+		want string // empty means an error is expected
+	}{
+		{"512M", "+512M"},
+		{"1536M", "+1536M"},
+		{"2G", "+2G"},
+		{"2048M", "+2G"},
+		{"1M", "+1M"},
+		{"1025K", "+2M"}, // rounded up, never down
+		{"1023K", ""},
+		{"1K", ""},
+	}
+	for _, o := range overrides {
+		for _, tc := range cases {
+			t.Run(o.name+"/"+tc.in, func(t *testing.T) {
+				r := recipe.MediaRecipe{Size: "30G"}
+				o.set(&r.Partitions, tc.in)
+				parts, err := computePartitions(r)
+				if tc.want == "" {
+					if err == nil || !strings.Contains(err.Error(), "partitions."+o.name) {
+						t.Fatalf("want partitions.%s error, got parts=%v err=%v", o.name, parts, err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if got := parts[o.index].Size; got != tc.want {
+					t.Errorf("size = %q, want %q", got, tc.want)
+				}
+			})
+		}
+	}
+}
