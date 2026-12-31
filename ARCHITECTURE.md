@@ -206,6 +206,14 @@ the stored manifest had the correct digest and 10,834 bytes, while its
 index descriptor omitted `size`. Keep the installer's descriptor checks
 unchanged; the producer must supply the complete descriptor.
 
+A BuildRequest `payload` separates the live system from the installed one
+(tuna-os/escape-hatch#1000). `image` must be a curated target whose live
+overlay carries an installer. The layout then holds the payload image, not
+`image`. `purefs.ProbeLayout` reads the payload's bootloader, backend and
+filesystem from its files, and refuses an image that shows none.
+`purefs.WriteInstallerPayload` points the live system's catalog and recipe at
+it. The browser builder does not do this yet.
+
 ## Live media security limitations
 
 Per-env, combined, delta and offline-store squashfs entries of an image that ships a policy
@@ -466,3 +474,13 @@ push would need `packages: write`); the build + verify run is the artifact.
 | Boot stalls at `dracut-initqueue` on a live ISO  | `internal/kernelcmdline` (`Live`) — overlay flag syntax |
 | Two envs end up with the same content            | bootc upstream bug; see TODO.md §Bugs   |
 | `tacklebox verify` flags something               | The check name maps 1:1 to a section of `cmd/tacklebox/verify.go` |
+
+A custom image with a desktop can instead start itself and still install: a
+BuildRequest `installerKit` adds TunaOS's installer Flatpak, taken from a
+published live overlay, to the image's own live tree, and embeds that same
+image for offline install (`internal/purefs/installerkit.go`). It needs
+flatpak in the image; `payload` covers images that have no desktop.
+
+Installer sticks (a catalog target, a `payload` or an `installerKit`) boot with `enforcing=0`, as Anaconda's installer
+does: with the live system enforcing, `chpasswd` cannot write the new system's
+password file and the install fails. The installed system keeps its own policy.

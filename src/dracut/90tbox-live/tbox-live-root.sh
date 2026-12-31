@@ -136,7 +136,12 @@ fi
 if [ "$wait" = "1" ] && [ "$x13s_required" != 1 ]; then
     _i=0
     while [ ! -e "$dev" ] && [ "$_i" -lt 60 ]; do
-        udevadm settle --timeout=1 > /dev/null 2>&1 || sleep 1
+        # settle returns at once when the event queue is empty, so it is
+        # not the wait: without the sleep the 60 passes ran in under a
+        # second and gave up on a USB stick still being scanned
+        # (tuna-os/escape-hatch#1049).
+        udevadm settle --timeout=1 > /dev/null 2>&1 || true
+        [ -e "$dev" ] || sleep 1
         _i=$((_i + 1))
     done
     [ -e "$dev" ] || die "Tacklebox: live device $dev did not appear within 60s"

@@ -467,12 +467,16 @@ func runPureBuild(cfg *pureBuildConfig) error {
 		if err := os.MkdirAll(retainDir, 0o755); err != nil {
 			return err
 		}
-		c.RetainLayer = func(d oci.Descriptor, body io.ReadCloser) (io.ReadCloser, error) {
+		retain := func(d oci.Descriptor, body io.ReadCloser) (io.ReadCloser, error) {
 			p, rerr := retainBlob(d.Digest, body, d.Size)
 			if rerr != nil {
 				return nil, rerr
 			}
 			return os.Open(p)
+		}
+		// With a payload, the layout embeds its layers, not these.
+		if payloadOf(cfg) == nil {
+			c.RetainLayer = retain
 		}
 		log.Printf(">>> unpacking %d layers", len(manifest.Layers))
 		root, err = c.Unpack(ref, manifest, store, func(i, n int) {
@@ -551,6 +555,15 @@ func runPureBuild(cfg *pureBuildConfig) error {
 		return err
 	}
 
+	if k := kitOf(cfg); k != nil {
+		if client == nil {
+			return fmt.Errorf("an installer kit cannot be combined with --rootfs-tar")
+		}
+		if err := addInstallerKit(cfg, k, root, store, client, resolvedDigest); err != nil {
+			return fmt.Errorf("installer kit: %w", err)
+		}
+	}
+
 	// Offline installation sources (Fisherman MediaInput v1), mirroring the
 	// browser build: when the BuildRequest pins exact source identity, the
 	// live root carries the live-iso-mode opt-in plus media-input.json, and
@@ -562,7 +575,16 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	// at all, keep their existing media shape.
 	var offlineLayout []purefs.IsoInput
 	var offlineMediaJSON []byte
-	if purefs.ShouldEmbedOfflineLayout(cfg.Request) {
+	if p := payloadOf(cfg); p != nil {
+		if client == nil {
+			return fmt.Errorf("a payload cannot be combined with --rootfs-tar")
+		}
+		var err error
+		offlineLayout, offlineMediaJSON, err = embedPayload(cfg, p, root, store, client.HTTP, retainBlob, retained)
+		if err != nil {
+			return fmt.Errorf("payload %s: %w", p.Image, err)
+		}
+	} else if kitOf(cfg) != nil || purefs.ShouldEmbedOfflineLayout(cfg.Request) {
 		if manifest == nil || client == nil {
 			// --rootfs-tar path: a pre-customized tree with no resolved
 			// manifest, so there is nothing verifiable to embed.
@@ -805,7 +827,14 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	}
 
 	liveKargs := livemedia.LiveKargs(envID, cfg.Label, sfsName, "")
-	liveKargs = livemedia.SelinuxKargs(liveKargs, labelled, cfg.Permissive)
+	// A stick that carries the installer boots permissive, as Anaconda's
+	// installer does: under the live policy chpasswd cannot write the new
+	// system's password file, so the install fails at the last step. The
+	// installed system keeps its own policy.
+	// A catalog request names a TunaOS live image, which carries the
+	// installer. A custom image does only with the installer kit.
+	installs := cfg.Request != nil && (!cfg.Request.CustomImage || cfg.Request.InstallerKit != nil)
+	liveKargs = livemedia.SelinuxKargs(liveKargs, labelled, cfg.Permissive || installs)
 	kargs := purefs.AppendKargs(liveKargs, imageKargs)
 	kernelPath := livemedia.KernelPath(envID)
 	initrdPath := livemedia.InitrdPath(envID)

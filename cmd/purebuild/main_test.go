@@ -1096,3 +1096,72 @@ func TestOfflineMediaEmbed_LayoutAndMediaInput(t *testing.T) {
 		}
 	}
 }
+
+// A payload build takes its live root from one image and embeds another, and
+// the installer's source binding names the payload alone.
+func TestPayloadBuild_EmbedsThePayloadNotTheLiveImage(t *testing.T) {
+	live, liveDigest, _, liveIndex, liveCfg := startSyntheticRegistry(t, "tuna-os/flounder", "xfce", map[string]string{
+		"etc/bootc-installer/recipe.json": `{"imgref":"ghcr.io/tuna-os/flounder:xfce"}`,
+	})
+	other, digest, _, index, _ := startSyntheticRegistry(t, "ublue-os/silverblue-main", "latest", map[string]string{
+		"usr/lib/payload-marker": "PAYLOAD",
+	})
+	// Both registries speak plain HTTP; the payload is named by host.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	old := http.DefaultTransport
+	http.DefaultTransport = rewriteHost{transport, "payload.example", strings.TrimPrefix(other.URL, "http://")}
+	t.Cleanup(func() { http.DefaultTransport = old })
+
+	req := &BuildRequest{
+		SchemaVersion:  purefs.BuildRequestSchemaVersion,
+		Kind:           purefs.BuildRequestKind,
+		Image:          "ghcr.io/tuna-os/flounder:xfce",
+		Registry:       live.URL,
+		Target:         &TargetIdentity{Variant: "flounder", Flavor: "xfce", Platform: "linux/amd64"},
+		ResolvedInputs: &ResolvedInputs{PlatformManifestDigest: liveDigest, IndexDigest: liveIndex, ConfigDigest: liveCfg},
+		Payload: &purefs.PayloadSource{
+			Image: "payload.example/ublue-os/silverblue-main:latest", PlatformManifestDigest: digest, IndexDigest: index,
+		},
+	}
+	raw, err := req.ExportJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	reqPath := filepath.Join(tmp, "build-request.json")
+	writeTestFile(t, reqPath, string(raw))
+	initrd := filepath.Join(tmp, "initrd.img")
+	writeTestFile(t, initrd, "SYNTH-TBOX-INITRD")
+	var iso bytes.Buffer
+	cfg := &pureBuildConfig{
+		Workdir: filepath.Join(tmp, "work"), Initrd: initrd,
+		Sink: NewSinkWriter(func(c []byte) error { _, err := iso.Write(c); return err }),
+	}
+	if err := runPureBuildWithRequest(reqPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	has := func(s string) bool { return bytes.Contains(iso.Bytes(), []byte(s)) }
+	if !has(`"platformManifestDigest":"` + digest + `"`) {
+		t.Error("media-input.json does not name the payload manifest")
+	}
+	if has(`"platformManifestDigest":"` + liveDigest + `"`) {
+		t.Error("media-input.json names the live image")
+	}
+	if !has("PAYLOAD") {
+		t.Error("the payload layer is not on the media")
+	}
+}
+
+// rewriteHost sends https requests for one host to a plain-HTTP test server.
+type rewriteHost struct {
+	base     http.RoundTripper
+	from, to string
+}
+
+func (r rewriteHost) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host == r.from {
+		req = req.Clone(req.Context())
+		req.URL.Scheme, req.URL.Host, req.Host = "http", r.to, r.to
+	}
+	return r.base.RoundTrip(req)
+}
