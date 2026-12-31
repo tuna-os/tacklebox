@@ -147,8 +147,11 @@ if [ "$tboxroot" = "1" ]; then
             echo 'SUBSYSTEM=="block", ACTION=="add|change", ENV{ID_FS_LABEL}!="", RUN+="'"$tlr"'"'
             echo 'SUBSYSTEM=="block", KERNEL=="sr[0-9]*", ACTION=="add|change", RUN+="'"$tlr"'"'
         } > /etc/udev/rules.d/99-tbox-live.rules
-        udevadm control --reload 2> /dev/null || true
-        udevadm trigger --action=change --subsystem-match=block 2> /dev/null || true
+        # No `udevadm control` here: with udevd not yet running it waits
+        # 60s on the control socket. udevd cannot start until this hook
+        # ends, and tbox-live-prepare.service gives the stick up after 60s
+        # too (tuna-os/escape-hatch#1049). udevd reads the rules above when
+        # it starts, and the coldplug trigger runs after that.
         # Also try immediately in case the device is already present.
         "$tlr" 2> /dev/null || true
     fi
