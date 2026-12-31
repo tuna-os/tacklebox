@@ -480,3 +480,7 @@ BuildRequest `installerKit` adds TunaOS's installer Flatpak, taken from a
 published live overlay, to the image's own live tree, and embeds that same
 image for offline install (`internal/purefs/installerkit.go`). It needs
 flatpak in the image; `payload` covers images that have no desktop.
+
+Both kinds of installer stick boot with `enforcing=0`, as Anaconda's installer
+does: with the live system enforcing, `chpasswd` cannot write the new system's
+password file and the install fails. The installed system keeps its own policy.

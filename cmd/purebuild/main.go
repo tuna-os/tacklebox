@@ -827,7 +827,12 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	}
 
 	liveKargs := livemedia.LiveKargs(envID, cfg.Label, sfsName, "")
-	liveKargs = livemedia.SelinuxKargs(liveKargs, labelled, cfg.Permissive)
+	// A stick that carries the installer boots permissive, as Anaconda's
+	// installer does: under the live policy chpasswd cannot write the new
+	// system's password file, so the install fails at the last step. The
+	// installed system keeps its own policy.
+	installs := kitOf(cfg) != nil || (cfg.Request != nil && cfg.Request.Payload != nil)
+	liveKargs = livemedia.SelinuxKargs(liveKargs, labelled, cfg.Permissive || installs)
 	kargs := purefs.AppendKargs(liveKargs, imageKargs)
 	kernelPath := livemedia.KernelPath(envID)
 	initrdPath := livemedia.InitrdPath(envID)
