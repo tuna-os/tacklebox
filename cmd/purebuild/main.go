@@ -833,12 +833,6 @@ func runPureBuild(cfg *pureBuildConfig) error {
 	// installed system keeps its own policy.
 	installs := kitOf(cfg) != nil || (cfg.Request != nil && cfg.Request.Payload != nil)
 	liveKargs = livemedia.SelinuxKargs(liveKargs, labelled, cfg.Permissive || installs)
-	if installs {
-		// In a KVM guest the TunaOS initramfs loaded usb-storage only after
-		// tbox-live-prepare gave up on the stick. Load the drivers before
-		// udev starts.
-		liveKargs += " rd.driver.pre=usb_storage,uas,sd_mod"
-	}
 	kargs := purefs.AppendKargs(liveKargs, imageKargs)
 	kernelPath := livemedia.KernelPath(envID)
 	initrdPath := livemedia.InitrdPath(envID)
