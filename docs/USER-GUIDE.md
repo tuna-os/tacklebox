@@ -361,8 +361,9 @@ that env, and run `update`. You do not need to run `remove` first:
 sudo tacklebox update kde-refresh.json /dev/sdX --yes -b /var/tmp/tbx
 ```
 
-Keep the same ID and modes for an ordinary refresh. `update` leaves unlisted
-envs in place; if you omit an ID, `update` does not remove it. Unlike `add`,
+Keep the same ID and modes for an ordinary refresh. If you drop a mode from an
+env that you update, `update` removes that mode's boot entry. `update` leaves
+unlisted envs in place; if you omit an ID, `update` does not remove it. Unlike `add`,
 it does not merge the roster across untouched envs, so keep your complete
 source recipe in sync for future operations.
 
