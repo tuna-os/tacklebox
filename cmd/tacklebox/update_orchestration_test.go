@@ -386,6 +386,75 @@ func TestUpdateEnvBootcMultipleModesWriteSeparateEntries(t *testing.T) {
 	}
 }
 
+func TestUpdateEnvBootcRemovesDroppedModeEntries(t *testing.T) {
+	cases := []struct {
+		name  string
+		envID string
+		modes []recipe.BootMode
+		// seeded entries that belong to the update's env or a neighbour
+		seeded  []string
+		removed []string
+	}{
+		{
+			name:    "dropped mode",
+			envID:   "gnome",
+			modes:   []recipe.BootMode{recipe.ModeLive},
+			seeded:  []string{"gnome-live.conf", "gnome-persistent.conf", "gnome-hwe-persistent.conf"},
+			removed: []string{"gnome-persistent.conf"},
+		},
+		{
+			// "gnome-live.conf" is gnome's live entry, not env "gnome-live".
+			name:    "id that ends in a mode name",
+			envID:   "gnome-live",
+			modes:   []recipe.BootMode{recipe.ModePersistent},
+			seeded:  []string{"gnome-live.conf", "gnome-live-live.conf"},
+			removed: []string{"gnome-live-live.conf"},
+		},
+		{
+			name:   "no modes listed",
+			envID:  "gnome",
+			seeded: []string{"gnome-live.conf", "gnome-persistent.conf"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMockRunner(t)
+			espMount := t.TempDir()
+			entries := filepath.Join(espMount, "loader", "entries")
+			if err := os.MkdirAll(entries, 0755); err != nil {
+				t.Fatalf("setup: %v", err)
+			}
+			for _, name := range c.seeded {
+				if err := os.WriteFile(filepath.Join(entries, name), []byte("old\n"), 0644); err != nil {
+					t.Fatalf("setup: %v", err)
+				}
+			}
+			env := baseTestEnv(c.envID)
+			env.Modes = c.modes
+			r := recipe.MediaRecipe{BootableEnvironments: []recipe.BootableEnvironment{env}}
+			track := func(_ string, fn func() error) error { return fn() }
+
+			if err := updateEnvBootc(env, r, t.TempDir(), espMount, track); err != nil {
+				t.Fatalf("updateEnvBootc: %v", err)
+			}
+
+			// mockRunner does not simulate `sudo rm -f`: assert the commands.
+			var got, want []string
+			for _, s := range m.callStrings() {
+				if strings.HasPrefix(s, "sudo rm -f ") {
+					got = append(got, s)
+				}
+			}
+			for _, name := range c.removed {
+				want = append(want, "sudo rm -f "+filepath.Join(entries, name))
+			}
+			if strings.Join(got, "\n") != strings.Join(want, "\n") {
+				t.Errorf("removals = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestUpdateEnvBootcDetectsBackendWhenUnset(t *testing.T) {
 	m := newMockRunner(t)
 	storeMount := t.TempDir()
