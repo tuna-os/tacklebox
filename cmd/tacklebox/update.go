@@ -75,6 +75,9 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	if len(r.BootableEnvironments) == 0 {
 		return fmt.Errorf("recipe %s has no bootable_environments", recipePath)
 	}
+	if err := r.ValidateEnvIDs(); err != nil {
+		return fmt.Errorf("recipe %s: %w", recipePath, err)
+	}
 
 	// Validate target shape: must be /dev/* or a file path.
 	isBlockDev := strings.HasPrefix(targetArg, "/dev/")
