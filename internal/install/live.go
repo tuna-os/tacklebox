@@ -102,7 +102,7 @@ func installLive(image, dstSquashfs, compression string, label bool) (bool, erro
 	if _, id, err := podmanForImage(image); err == nil {
 		parts := []string{id}
 		if tboxPath != "" {
-			parts = append(parts, "layout=selinux-pf")
+			parts = append(parts, "layout=selinux-pf-nohl")
 		}
 		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName(parts, level, block))
 		if _, err := os.Stat(cachePath); err == nil {
@@ -162,6 +162,9 @@ trap 'podman image unmount %s' EXIT
 		}
 		// Best-effort: a failed walk or a rejected -pf leaves the build
 		// unlabelled (empty pseudo file) with a CI warning, never a failure.
+		// Every labelled squash passes -no-hardlinks: bootc images hardlink
+		// /usr files to /sysroot/ostree/repo objects, one inode holds one
+		// label, and the repo path's default_t leaves PID 1 in kernel_t.
 		script = fmt.Sprintf(`set -eu
 MOUNT=$(podman image mount %[1]s)
 trap 'podman image unmount %[1]s' EXIT
@@ -179,7 +182,7 @@ if [ -s "$PF" ]; then
   echo ">>> [live] selinux pseudo file: $N lines" >>"$PF.report"
   VER=$(%[6]s -version | head -n1)
   echo "$VER" >>"$PF.report"
-  if squash -pf "$PF" >"$PF.log" 2>&1; then
+  if squash -no-hardlinks -pf "$PF" >"$PF.log" 2>&1; then
     echo "::notice title=SELinux labels embedded::$N pseudo-file lines" >>"$PF.report"
   else
     echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')" >>"$PF.report"
@@ -307,7 +310,7 @@ if [ -s "$PF" ]; then
   echo ">>> [live] selinux pseudo file: $N lines" >>"$PF.report"
   VER=$(%[6]s -version | head -n1)
   echo "$VER" >>"$PF.report"
-  if squash -pf "$PF" >"$PF.log" 2>&1; then
+  if squash -no-hardlinks -pf "$PF" >"$PF.log" 2>&1; then
     echo "::notice title=SELinux labels embedded::$N pseudo-file lines" >>"$PF.report"
   else
     echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')" >>"$PF.report"
@@ -439,7 +442,7 @@ func installLiveCombined(envs []LiveEnv, dstSquashfs, compression string, label 
 	var cachePath string
 	if ids, ok := resolveImageIDs(envs); ok {
 		if tboxPath != "" {
-			ids = append(ids, "layout=selinux-pf")
+			ids = append(ids, "layout=selinux-pf-nohl")
 		}
 		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName(ids, level, block))
 		if _, err := os.Stat(cachePath); err == nil {
@@ -565,7 +568,7 @@ if [ -s "$PF" ]; then
   echo ">>> [live] combined selinux pseudo file: $N lines" >>"$PF.report"
   VER=$(%[1]s -version | head -n1)
   echo "$VER" >>"$PF.report"
-  if squash -pf "$PF" >"$PF.log" 2>&1; then
+  if squash -no-hardlinks -pf "$PF" >"$PF.log" 2>&1; then
     echo "::notice title=SELinux labels embedded::$N pseudo-file lines" >>"$PF.report"
   else
     echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')" >>"$PF.report"
@@ -650,7 +653,7 @@ func installDelta(baseImage string, env LiveEnv, dstSquashfs, compression string
 	if ids, ok := resolveImageIDs([]LiveEnv{{ID: "base", Image: baseImage}, {ID: "env", Image: env.Image}}); ok {
 		ids = append(ids, "layout=delta")
 		if attempt {
-			ids = append(ids, "layout=selinux-pf")
+			ids = append(ids, "layout=selinux-pf-nohl")
 		}
 		cachePath = filepath.Join(stagingRoot, "squashfs-cache", squashCacheName(ids, level, block))
 		if _, err := os.Stat(cachePath); err == nil {
@@ -749,7 +752,7 @@ if [ -s "$PF" ]; then
   echo ">>> [live] delta selinux pseudo file: $N lines" >>"$PF.report"
   VER=$(%[5]s -version | head -n1)
   echo "$VER" >>"$PF.report"
-  if squash -pf "$PF" >"$PF.log" 2>&1; then
+  if squash -no-hardlinks -pf "$PF" >"$PF.log" 2>&1; then
     echo "::notice title=SELinux labels embedded::$N pseudo-file lines" >>"$PF.report"
   else
     echo "::warning title=mksquashfs -pf rejected the SELinux pseudo file::$VER | $(tail -n 20 "$PF.log" | tr '\n' ' ' | head -c 2000) | $(head -n 3 "$PF" | tr '\n' ' ')" >>"$PF.report"
