@@ -17,6 +17,10 @@ test:
 fuzz time="30s":
     go test ./internal/oci -run '^$' -fuzz '^FuzzApplyTar$' -fuzztime {{time}} -fuzzminimizetime 100x
 
+# Fuzz the BuildRequest JSON parser for a bounded time.
+fuzz-buildrequest time="30s":
+    go test ./internal/purefs -run '^$' -fuzz '^FuzzParseBuildRequest$' -fuzztime {{time}} -fuzzminimizetime 100x
+
 # Format Go source files
 fmt:
     gofmt -w cmd internal
