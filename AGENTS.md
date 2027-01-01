@@ -57,10 +57,11 @@ Two structural notes:
   skipped or cancelled job reports failure instead of an absent check. If
   branch protection or agent auto-merge is ever pointed at this repo, that
   gap needs closing first.
-- **`iso-smoke` uses the standard GitHub-hosted `ubuntu-24.04` VM.**
+- **`iso-smoke` uses the standard GitHub-hosted `ubuntu-26.04` VM.**
   Run 41274469507 waited for the obsolete RunsOn `build-amd64` label;
-  the organization has no such runners. Keep the Ubuntu version aligned
-  with the existing Kubic package source. The Podman replacement and runtime
+  the organization has no such runners. The job runs on 26.04 while the
+  Kubic package source in `ci-podman-kubic` is still `xUbuntu_24.04`.
+  The Podman replacement and runtime
   check still apply (tunaOS#1893). `ci-iso-host` reports actual memory, CPU,
   disk space, tools and firmware before the build. Four concurrent boot
   guests use 8 GiB in total; the separate live boot uses 3 GiB. Keep all

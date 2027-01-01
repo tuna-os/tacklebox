@@ -328,8 +328,9 @@ jobs:
   # No actions/cache here: the fixture images are rebuilt every run, so their
   # image IDs (and thus every tacklebox cache key) change every run.
   iso-smoke:
-    # Standard hosted VM; the organization has no RunsOn runners. Pin Noble
-    # because ci-podman-kubic uses its xUbuntu_24.04 package source.
+    # Standard hosted VM; the organization has no RunsOn runners. The job
+    # runs on 26.04; ci-podman-kubic still uses the xUbuntu_24.04 package
+    # source.
     runs-on: ubuntu-26.04
     # See verify-smoke: PR + daily schedule already cover main.
     if: github.event_name != 'push' && needs.lint-test.outputs.heavy == 'true'
