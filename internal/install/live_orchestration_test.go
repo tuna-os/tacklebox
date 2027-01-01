@@ -698,7 +698,7 @@ func TestInstallLiveLabelled_ScriptIsBestEffort(t *testing.T) {
 	}
 	calls := strings.Join(m.callStrings(), "\n")
 	for _, want := range []string{
-		"title=selinux-pseudo failed", "squash -pf", "::warning title=mksquashfs -pf rejected",
+		"title=selinux-pseudo failed", "squash -no-hardlinks -pf", "::warning title=mksquashfs -pf rejected",
 		"::notice title=SELinux labels embedded", ": > \"$PF\"\n    squash\n",
 	} {
 		if !strings.Contains(calls, want) {
@@ -815,7 +815,7 @@ func TestInstallLiveLabelled_LabelledWritesSidecarAndHitKeepsIt(t *testing.T) {
 
 func TestVFSStoreScript_LabelledKeepsContainersStorage(t *testing.T) {
 	s := vfsStoreScript("img", "/store", "/usr/bin/mksquashfs", "/tmp/o.sfs", "", "131072", "/usr/bin/tbox", "/tmp/selinux.pf")
-	if !strings.Contains(s, "selinux-pseudo") || !strings.Contains(s, "squash -pf") {
+	if !strings.Contains(s, "selinux-pseudo") || !strings.Contains(s, "squash -no-hardlinks -pf") {
 		t.Errorf("expected the labelling step:\n%s", s)
 	}
 	if strings.Contains(s, "var/lib/containers/storage -") || strings.Contains(s, "--exclude 'var/lib/containers/storage'") ||
