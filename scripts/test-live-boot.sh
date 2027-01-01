@@ -23,11 +23,11 @@ TIMEOUT="${2:-900}"
 LOG="${QEMU_LIVE_LOG:-qemu-live-boot.log}"
 
 OVMF_CODE=""
-for f in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd; do
+for f in "${TBOX_OVMF_CODE:-}" /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd; do
 	[[ -f "$f" ]] && { OVMF_CODE="$f"; break; }
 done
 OVMF_VARS=""
-for f in /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd /usr/share/edk2/ovmf/OVMF_VARS.fd; do
+for f in "${TBOX_OVMF_VARS:-}" /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd /usr/share/edk2/ovmf/OVMF_VARS.fd; do
 	[[ -f "$f" ]] && { OVMF_VARS="$f"; break; }
 done
 [[ -n "$OVMF_CODE" && -n "$OVMF_VARS" ]] || { echo "::error::OVMF firmware not found"; exit 77; }
@@ -47,6 +47,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Publish where the guest stopped. An annotation is readable without a login,
+# unlike the job log and the uploaded artifact. Encoded onto one line, so guest
+# output cannot act as a workflow command.
+report_serial() {
+	local t
+	t=$(LC_ALL=C sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$LOG" |
+		LC_ALL=C tr -d '\000-\010\013-\037\177' | tail -n 30 | tail -c 3000)
+	t=${t//'%'/%25}
+	echo "::error title=serial log tail::${t//$'\n'/%0A}"
+}
+
 : >"$LOG"
 qemu-system-x86_64 \
 	-name tbox-live-boot \
@@ -63,14 +74,17 @@ prepared=0
 while (($(date +%s) < deadline)); do
 	if [[ -s "$PIDFILE" ]] && ! kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
 		echo "::error::QEMU exited during boot"
+		report_serial
 		exit 1
 	fi
 	if grep -aq "Kernel panic" "$LOG"; then
 		echo "::error::kernel panic"
+		report_serial
 		exit 1
 	fi
 	if grep -aqE "emergency mode|Emergency Shell" "$LOG"; then
 		echo "::error::live boot dropped to emergency mode"
+		report_serial
 		grep -aE "Tacklebox|sysroot|Failed" "$LOG" | tail -20
 		exit 1
 	fi
@@ -91,5 +105,6 @@ while (($(date +%s) < deadline)); do
 done
 
 echo "::error::timeout after ${TIMEOUT}s (tbox-markers-seen=$prepared)"
+report_serial
 grep -aE "Tacklebox|sysroot|Failed|emergency" "$LOG" | tail -20 || true
 exit 1
