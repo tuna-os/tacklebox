@@ -44,6 +44,9 @@ You can format Go files with `just fmt`.
 If you change how `internal/oci` unpacks image layers, also run `just fuzz`.
 It fuzzes the unpacker for 30 seconds; `just fuzz 10m` runs it for longer.
 
+If you change how `internal/purefs` parses a BuildRequest, also run
+`just fuzz-buildrequest`.
+
 If you change an example or fixture recipe, make sure that every JSON file
 still parses:
 
