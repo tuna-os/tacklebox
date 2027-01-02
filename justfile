@@ -21,6 +21,10 @@ fuzz time="30s":
 fuzz-buildrequest time="30s":
     go test ./internal/purefs -run '^$' -fuzz '^FuzzParseBuildRequest$' -fuzztime {{time}} -fuzzminimizetime 100x
 
+# Fuzz the BLS entry parser for a bounded time.
+fuzz-bls time="30s":
+    go test ./internal/verify -run '^$' -fuzz '^FuzzParseBLSEntry$' -fuzztime {{time}} -fuzzminimizetime 100x
+
 # Format Go source files
 fmt:
     gofmt -w cmd internal
