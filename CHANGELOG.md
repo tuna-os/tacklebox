@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.3.0](https://github.com/tuna-os/tacklebox/compare/v0.2.0...v0.3.0) (2027-01-02)
+
+
+### Features
+
+* **ddi:** omit enforcing=0 for SELinux-labelled DDI roots ([#580](https://github.com/tuna-os/tacklebox/issues/580)) ([0291d88](https://github.com/tuna-os/tacklebox/commit/0291d882a6ed129dcc76fe541a3d18aaf5f60b65)), refs [#281](https://github.com/tuna-os/tacklebox/issues/281)
+* **live:** boot labelled per-env squashfs live entries enforcing ([#584](https://github.com/tuna-os/tacklebox/issues/584)) ([d21bc1b](https://github.com/tuna-os/tacklebox/commit/d21bc1ba1e39dc8ccb5a8e94595bef7fe6b77cc9)), refs [#281](https://github.com/tuna-os/tacklebox/issues/281)
+* **live:** label combined squashfs live roots and boot them enforcing ([#585](https://github.com/tuna-os/tacklebox/issues/585)) ([bc07755](https://github.com/tuna-os/tacklebox/commit/bc07755ff5d53a48fb14d5d728cd386d5b4ba7c1))
+* **live:** label delta squashfs live roots and boot them enforcing ([#28](https://github.com/tuna-os/tacklebox/issues/28)… ([#587](https://github.com/tuna-os/tacklebox/issues/587)) ([07f1afb](https://github.com/tuna-os/tacklebox/commit/07f1afbacc389d915a666126df7c7b0649216cd9)), refs [#281](https://github.com/tuna-os/tacklebox/issues/281)
+* **live:** label offline-store squashfs live roots and boot them enforcing ([#281](https://github.com/tuna-os/tacklebox/issues/281)) ([#589](https://github.com/tuna-os/tacklebox/issues/589)) ([03c704e](https://github.com/tuna-os/tacklebox/commit/03c704e536e998deefb5676cbf7a0b52894c2356))
+* **live:** label per-env squashfs live roots via mksquashfs pseudo file and boot enforcing ([#582](https://github.com/tuna-os/tacklebox/issues/582)) ([ea70121](https://github.com/tuna-os/tacklebox/commit/ea7012123eeca5474b8b678c7040981f79e771ef))
+* **live:** run labelled live sessions with SELinux enforcing ([#577](https://github.com/tuna-os/tacklebox/issues/577)) ([fe8d30d](https://github.com/tuna-os/tacklebox/commit/fe8d30db098c6870e8a72684647a4ae777c391bc))
+* **offline-store:** verify payload layers before packing the store ([#604](https://github.com/tuna-os/tacklebox/issues/604)) ([a8f1f0c](https://github.com/tuna-os/tacklebox/commit/a8f1f0cf92e5b74ff3f576c5ded43836480abd6b))
+* **purebuild:** put the installer on sticks of other images, and fix what stopped installs ([#649](https://github.com/tuna-os/tacklebox/issues/649)) ([6a22d82](https://github.com/tuna-os/tacklebox/commit/6a22d825a43053ddafc087691e8665bc155ade6f))
+
+
+### Bug Fixes
+
+* apply write-medium's device check to build and update ([#578](https://github.com/tuna-os/tacklebox/issues/578)) ([ed57315](https://github.com/tuna-os/tacklebox/commit/ed57315002c858006ef29a73a886d21585af81cd))
+* **build:** keep sub-GiB precision in partition sizes and leave room for the GPT ([#655](https://github.com/tuna-os/tacklebox/issues/655)) ([e343314](https://github.com/tuna-os/tacklebox/commit/e3433144e4f89a73c111fc437bd4560c3713e1eb))
+* **build:** reject overflowing sizes in parseSize and partition math ([#636](https://github.com/tuna-os/tacklebox/issues/636)) ([9a0c1ac](https://github.com/tuna-os/tacklebox/commit/9a0c1ac10ffa511ba020738ebcefa0c1321677d1))
+* **ci:** key build caches on image-ID content hash instead of run_id ([#573](https://github.com/tuna-os/tacklebox/issues/573)) ([4c691db](https://github.com/tuna-os/tacklebox/commit/4c691dbf2bcc10d013cf0df4e95e8a9e64fc9bac)), refs [#571](https://github.com/tuna-os/tacklebox/issues/571)
+* **ci:** pass --allow-escape-sequences when cache-report reads job logs ([#671](https://github.com/tuna-os/tacklebox/issues/671)) ([a67110f](https://github.com/tuna-os/tacklebox/commit/a67110f9edee39accb89ae98ebb9a0413b0dd7b5)), refs [#571](https://github.com/tuna-os/tacklebox/issues/571)
+* **ci:** prune unused build-cache entries before actions/cache saves ([#572](https://github.com/tuna-os/tacklebox/issues/572)) ([5c8f239](https://github.com/tuna-os/tacklebox/commit/5c8f23915809ea4336b26c659694b61ec6862597)), refs [#571](https://github.com/tuna-os/tacklebox/issues/571)
+* **ci:** re-pin X13s initrd fixture to kernel 7.3.7-300.fc45 ([#554](https://github.com/tuna-os/tacklebox/issues/554)) ([c85779f](https://github.com/tuna-os/tacklebox/commit/c85779ff257dcf130612f6e9745b8d1e06aed2e1))
+* **ci:** refuse to claim or clean the shared /var/tmp root ([#598](https://github.com/tuna-os/tacklebox/issues/598)) ([cb10f9f](https://github.com/tuna-os/tacklebox/commit/cb10f9f38dbee3fd81aff393b7d58c6e33351e2a))
+* **ci:** upload Go coverage to Codecov ([#595](https://github.com/tuna-os/tacklebox/issues/595)) ([e0c9a1e](https://github.com/tuna-os/tacklebox/commit/e0c9a1ebdff1662a5b441ba7992418c286819604))
+* **deps:** update all non-major dependencies ([#568](https://github.com/tuna-os/tacklebox/issues/568)) ([0426528](https://github.com/tuna-os/tacklebox/commit/0426528f5c7c1f17323d0f6b8989a803455c6a91))
+* **deps:** update all non-major dependencies ([#569](https://github.com/tuna-os/tacklebox/issues/569)) ([712adf2](https://github.com/tuna-os/tacklebox/commit/712adf22454c14dd66732ec8bf7de884a1cf6136))
+* **deps:** update github.com/sigstore/protobuf-specs digest to 835da66 ([#537](https://github.com/tuna-os/tacklebox/issues/537)) ([b67ae8a](https://github.com/tuna-os/tacklebox/commit/b67ae8ae2b6f652e782d66f4993b9d19201d1917))
+* **deps:** update github.com/sigstore/protobuf-specs digest to bb35572 ([#664](https://github.com/tuna-os/tacklebox/issues/664)) ([e2229f3](https://github.com/tuna-os/tacklebox/commit/e2229f3c3a72c2ce9200e2b7fcd8d36ff09f182a))
+* **deps:** update github.com/sigstore/protobuf-specs digest to fd8255b ([#614](https://github.com/tuna-os/tacklebox/issues/614)) ([a5cf5ea](https://github.com/tuna-os/tacklebox/commit/a5cf5ea39d43dc0f867a3732f91fbabe5e732539))
+* **deps:** update module github.com/diskfs/go-diskfs to v1.9.5 ([#561](https://github.com/tuna-os/tacklebox/issues/561)) ([478d19a](https://github.com/tuna-os/tacklebox/commit/478d19ad2400249027696f54174dd71541d89712))
+* **deps:** update module github.com/ulikunitz/xz to v0.5.18 ([#535](https://github.com/tuna-os/tacklebox/issues/535)) ([8c60782](https://github.com/tuna-os/tacklebox/commit/8c607829f7908a89d45fa5690d2f00db7bb30862))
+* **deps:** update module golang.org/x/sys to v0.51.0 ([#564](https://github.com/tuna-os/tacklebox/issues/564)) ([31ce6ff](https://github.com/tuna-os/tacklebox/commit/31ce6ff76d2b007e4d6b30360f094a649f31fc64))
+* install update-all systemd units from the binary, not ./src/systemd ([#553](https://github.com/tuna-os/tacklebox/issues/553)) ([8b73645](https://github.com/tuna-os/tacklebox/commit/8b736450f6801d87af5c04cf1f2ba5ccdc8d28fb))
+* **live:** emit 0t text xattrs in selinux-pseudo to avoid mksquashfs hex… ([#632](https://github.com/tuna-os/tacklebox/issues/632)) ([a7877b5](https://github.com/tuna-os/tacklebox/commit/a7877b5b582ebab7c92b8083cc441605ef959c89)), refs [#631](https://github.com/tuna-os/tacklebox/issues/631)
+* **live:** keep SELinux labels on hardlinked files in labelled squashfs roots ([#661](https://github.com/tuna-os/tacklebox/issues/661)) ([2284b04](https://github.com/tuna-os/tacklebox/commit/2284b040a6c8694de8578ce2ebaeb855ea0b602d))
+* **live:** let flatpaks with extra data install in the customize container ([ffbaff0](https://github.com/tuna-os/tacklebox/commit/ffbaff04a7f205829bd96cb8dc4fc7df8784b71e))
+* **live:** let flatpaks with extra data install in the customize container ([401e9e4](https://github.com/tuna-os/tacklebox/commit/401e9e4b40a9847d2b3f45459046ba9da9ba4285))
+* **live:** make the generator and live root work on initrds without drac… ([#608](https://github.com/tuna-os/tacklebox/issues/608)) ([d5324fb](https://github.com/tuna-os/tacklebox/commit/d5324fb8908b28a51788c0c8043a835f10ef0e45)), refs [#607](https://github.com/tuna-os/tacklebox/issues/607)
+* **live:** run flatpak preinstall with a session bus in the customize container ([#540](https://github.com/tuna-os/tacklebox/issues/540)) ([eb13570](https://github.com/tuna-os/tacklebox/commit/eb1357059cd6cee75c4084faa8d8dea289b60ecf))
+* **live:** show SELinux labelling output in non-verbose builds ([#628](https://github.com/tuna-os/tacklebox/issues/628)) ([2f57899](https://github.com/tuna-os/tacklebox/commit/2f57899d6fd5923c494fe7597fcd8dae53b32f57)), refs [#627](https://github.com/tuna-os/tacklebox/issues/627)
+* **medium:** tighten signer policy for write-medium verification ([#556](https://github.com/tuna-os/tacklebox/issues/556)) ([6c77538](https://github.com/tuna-os/tacklebox/commit/6c77538bc970fc38104e236f80d6c678d115eb2d))
+* **medium:** use http for registry refs only on exact loopback hosts ([#637](https://github.com/tuna-os/tacklebox/issues/637)) ([39ceace](https://github.com/tuna-os/tacklebox/commit/39ceace74890bfb578b58468e60b821d0ddb2e23)), refs [#634](https://github.com/tuna-os/tacklebox/issues/634)
+* **medium:** validate host, repo and tag in ParseRegistryRef and strip tag from tag@digest refs ([#640](https://github.com/tuna-os/tacklebox/issues/640)) ([75bcb94](https://github.com/tuna-os/tacklebox/commit/75bcb941533cb38fe87b3b2994513eaec505c7c2))
+* **oci:** bind a new link-to-link to the inode its target holds ([b938932](https://github.com/tuna-os/tacklebox/commit/b938932f67fc638fd752eb6efe6d057310cc7341))
+* **oci:** close layer downloads still in flight when Unpack fails ([#622](https://github.com/tuna-os/tacklebox/issues/622)) ([df45e54](https://github.com/tuna-os/tacklebox/commit/df45e54fa347d6f1a7a7914a474224f8f1b5991e)), refs [#619](https://github.com/tuna-os/tacklebox/issues/619) [#619](https://github.com/tuna-os/tacklebox/issues/619)
+* **oci:** keep hardlink inodes when later layers remove or replace the target ([#646](https://github.com/tuna-os/tacklebox/issues/646)) ([b938932](https://github.com/tuna-os/tacklebox/commit/b938932f67fc638fd752eb6efe6d057310cc7341))
+* **oci:** keep same-layer entries that precede a whiteout marker ([#616](https://github.com/tuna-os/tacklebox/issues/616)) ([97ca1f7](https://github.com/tuna-os/tacklebox/commit/97ca1f7244e7c0308a823077ab5b410386190df0)), refs [#611](https://github.com/tuna-os/tacklebox/issues/611) [#611](https://github.com/tuna-os/tacklebox/issues/611)
+* **oci:** replace directory xattrs when an upper layer re-declares it ([#621](https://github.com/tuna-os/tacklebox/issues/621)) ([7dcbfc0](https://github.com/tuna-os/tacklebox/commit/7dcbfc02d192da9034919c456ab5f660d4806926)), refs [#620](https://github.com/tuna-os/tacklebox/issues/620)
+* **offline-store:** verify zstd-compressed payload layers ([#625](https://github.com/tuna-os/tacklebox/issues/625)) ([a75ec16](https://github.com/tuna-os/tacklebox/commit/a75ec16fb3b7434b8f025feb8750a6cd5ee870e7))
+* **purebuild:** reject malformed --image refs by using purefs.SplitImage… ([#638](https://github.com/tuna-os/tacklebox/issues/638)) ([d04bda8](https://github.com/tuna-os/tacklebox/commit/d04bda8403aa4520219d890769ec7487944b64ee)), refs [#635](https://github.com/tuna-os/tacklebox/issues/635)
+* **purefs:** follow hardlinks so ostree-packed images build ([#648](https://github.com/tuna-os/tacklebox/issues/648)) ([723e2ab](https://github.com/tuna-os/tacklebox/commit/723e2abf18183ec7313312e6d49cd82e26389ed1))
+* **purefs:** reject uid, gid and nlink that overflow compact EROFS inode… ([#645](https://github.com/tuna-os/tacklebox/issues/645)) ([baf7ba5](https://github.com/tuna-os/tacklebox/commit/baf7ba565378624e1a22220288359ee6318ad669)), refs [#642](https://github.com/tuna-os/tacklebox/issues/642)
+* **recipe:** reject env IDs that would widen privileged deletes ([#656](https://github.com/tuna-os/tacklebox/issues/656)) ([519e02f](https://github.com/tuna-os/tacklebox/commit/519e02f9b2a591df67862d7d98e640f637838a25)), refs [#651](https://github.com/tuna-os/tacklebox/issues/651) [#651](https://github.com/tuna-os/tacklebox/issues/651)
+* reject unsupported remora recipe field at build time ([#542](https://github.com/tuna-os/tacklebox/issues/542)) ([75e0d1f](https://github.com/tuna-os/tacklebox/commit/75e0d1fcc99a16351d7830856e395e15ad2b8869))
+* **remove:** match BLS entries by exact name so `gnome` does not claim `… ([#623](https://github.com/tuna-os/tacklebox/issues/623)) ([84b7346](https://github.com/tuna-os/tacklebox/commit/84b73460bfb3bb85d6659309eb30169f1a723ef8)), refs [#618](https://github.com/tuna-os/tacklebox/issues/618)
+* skip sudo-dependent test when sudo is unusable ([#594](https://github.com/tuna-os/tacklebox/issues/594)) ([d808e19](https://github.com/tuna-os/tacklebox/commit/d808e1905da65ec9fab61a130154d49f9220b86a)), refs [#592](https://github.com/tuna-os/tacklebox/issues/592)
+* **update:** remove BLS entries for boot modes dropped from an env ([#654](https://github.com/tuna-os/tacklebox/issues/654)) ([f4e59cb](https://github.com/tuna-os/tacklebox/commit/f4e59cbce0c274ff26988e3a58b56b92c2bcbbad)), refs [#653](https://github.com/tuna-os/tacklebox/issues/653) [#653](https://github.com/tuna-os/tacklebox/issues/653)
+* **verify:** check every initrd line in BLS entries ([#668](https://github.com/tuna-os/tacklebox/issues/668)) ([52f12c2](https://github.com/tuna-os/tacklebox/commit/52f12c26e0df85750bf7d67d4a336199281d7420)), refs [#665](https://github.com/tuna-os/tacklebox/issues/665)
+* **verify:** fail ISO verification when a BLS entry cannot be read ([#644](https://github.com/tuna-os/tacklebox/issues/644)) ([4ea9f51](https://github.com/tuna-os/tacklebox/commit/4ea9f51567f2c266bdce29a5795c76db9fb7f91b)), refs [#643](https://github.com/tuna-os/tacklebox/issues/643) [#643](https://github.com/tuna-os/tacklebox/issues/643)
+
+
+### Performance
+
+* **wasm:** buffer output and avoid read-only arena copies ([#576](https://github.com/tuna-os/tacklebox/issues/576)) ([c2ddc71](https://github.com/tuna-os/tacklebox/commit/c2ddc71005654514cabf24477123ca2a2068e8f3))
+
+
+### Documentation
+
+* add Hive coexistence guidance for non-Hive agents ([#565](https://github.com/tuna-os/tacklebox/issues/565)) ([f0b99ec](https://github.com/tuna-os/tacklebox/commit/f0b99ec2837bce36e1a23787ea9d2fde85bcb2a5))
+* add v0.2.1 release notes so the binaries job can publish ([#546](https://github.com/tuna-os/tacklebox/issues/546)) ([ee00a57](https://github.com/tuna-os/tacklebox/commit/ee00a579e7bd6e328f814f48022cc5f6d09fc0cd))
+* **ci:** say iso-smoke runs on ubuntu-26.04 ([#663](https://github.com/tuna-os/tacklebox/issues/663)) ([1217a1d](https://github.com/tuna-os/tacklebox/commit/1217a1d52acd2fae4767c5bb73c8fb4e00088326)), refs [#662](https://github.com/tuna-os/tacklebox/issues/662) [#662](https://github.com/tuna-os/tacklebox/issues/662)
+* name the just wasm check that lint-test runs on every PR ([#552](https://github.com/tuna-os/tacklebox/issues/552)) ([02e2a82](https://github.com/tuna-os/tacklebox/commit/02e2a8216a3876028f300aa522befaaf40e0ad36)), refs [#551](https://github.com/tuna-os/tacklebox/issues/551)
+* **todo:** update the ARM64 ISO section to match the current bootloader… ([#615](https://github.com/tuna-os/tacklebox/issues/615)) ([ad83969](https://github.com/tuna-os/tacklebox/commit/ad83969adf116e3938428767b9b2e6f532519c60)), refs [#613](https://github.com/tuna-os/tacklebox/issues/613)
+
 ## [0.2.0](https://github.com/tuna-os/tacklebox/compare/v0.1.1...v0.2.0) (2026-11-30)
 
 
