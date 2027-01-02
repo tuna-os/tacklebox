@@ -10,7 +10,8 @@ import (
 type BLSEntry struct {
 	Name    string
 	Linux   string
-	Initrd  string
+	Initrd  string   // first initrd, kept for compatibility
+	Initrds []string // every initrd line, in load order
 	Options string
 }
 
@@ -26,7 +27,10 @@ func ParseBLSEntry(body string) BLSEntry {
 		case "linux":
 			e.Linux = fields[1]
 		case "initrd":
-			e.Initrd = fields[1]
+			if e.Initrd == "" {
+				e.Initrd = fields[1]
+			}
+			e.Initrds = append(e.Initrds, fields[1])
 		case "options":
 			e.Options = strings.Join(fields[1:], " ")
 		}
@@ -60,14 +64,20 @@ func BLSSquashimg(options string) string {
 // entry exist in the provided file map.
 func CheckBLSResolves(e BLSEntry, files map[string]bool, label string) CheckResult {
 	name := "entry " + e.Name + " linux/initrd resolve in " + label
-	if e.Linux == "" || e.Initrd == "" {
+	initrds := e.Initrds
+	if len(initrds) == 0 && e.Initrd != "" {
+		initrds = []string{e.Initrd}
+	}
+	if e.Linux == "" || len(initrds) == 0 {
 		return CheckResult{Name: name, Err: fmt.Errorf("missing linux= or initrd= line")}
 	}
 	if !files[strings.TrimPrefix(e.Linux, "/")] {
 		return CheckResult{Name: name, Err: fmt.Errorf("linux %s not present", e.Linux)}
 	}
-	if !files[strings.TrimPrefix(e.Initrd, "/")] {
-		return CheckResult{Name: name, Err: fmt.Errorf("initrd %s not present", e.Initrd)}
+	for _, initrd := range initrds {
+		if !files[strings.TrimPrefix(initrd, "/")] {
+			return CheckResult{Name: name, Err: fmt.Errorf("initrd %s not present", initrd)}
+		}
 	}
 	return CheckResult{Name: name, Err: nil}
 }

@@ -1,16 +1,25 @@
 package verify
 
 import (
+	"reflect"
 	"testing"
 )
 
 func TestParseBLSEntry(t *testing.T) {
 	cases := []struct {
-		name       string
-		body       string
-		wantLinux  string
-		wantInitrd string
+		name        string
+		body        string
+		wantLinux   string
+		wantInitrd  string
+		wantInitrds []string
 	}{
+		{
+			name:        "repeated initrd lines are all kept in order",
+			body:        "title x\nlinux /vmlinuz\ninitrd /missing-ucode.img\ninitrd /initrd.img\n",
+			wantLinux:   "/vmlinuz",
+			wantInitrd:  "/missing-ucode.img",
+			wantInitrds: []string{"/missing-ucode.img", "/initrd.img"},
+		},
 		{
 			name:       "well-formed entry",
 			body:       "title bazzite\nlinux /EFI/bazzite/vmlinuz\ninitrd /EFI/bazzite/initrd.img\noptions root=LABEL=TBOX_STORE\n",
@@ -45,6 +54,9 @@ func TestParseBLSEntry(t *testing.T) {
 			if got.Initrd != tc.wantInitrd {
 				t.Errorf("initrd = %q, want %q", got.Initrd, tc.wantInitrd)
 			}
+			if tc.wantInitrds != nil && !reflect.DeepEqual(got.Initrds, tc.wantInitrds) {
+				t.Errorf("initrds = %q, want %q", got.Initrds, tc.wantInitrds)
+			}
 		})
 	}
 }
@@ -74,6 +86,16 @@ func TestCheckBLSResolves(t *testing.T) {
 			name:    "initrd missing",
 			entry:   BLSEntry{Name: "bad.conf", Linux: "/EFI/bazzite/vmlinuz", Initrd: "/EFI/aurora/initrd.img"},
 			wantErr: true,
+		},
+		{
+			name:    "first of two initrds missing",
+			entry:   BLSEntry{Name: "bad.conf", Linux: "/EFI/bazzite/vmlinuz", Initrds: []string{"/EFI/aurora/ucode.img", "/EFI/bazzite/initrd.img"}},
+			wantErr: true,
+		},
+		{
+			name:    "both initrds resolve",
+			entry:   BLSEntry{Name: "ok.conf", Linux: "/EFI/bazzite/vmlinuz", Initrds: []string{"/EFI/bazzite/initrd.img", "/EFI/bazzite/initrd.img"}},
+			wantErr: false,
 		},
 		{
 			name:    "both empty",
