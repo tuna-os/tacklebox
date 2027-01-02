@@ -12,16 +12,18 @@ import (
 // fakeReportGH serves the endpoints ci-cache-report.sh reads from files under
 // $FAKE_STATE/report: usage.json, caches.json (two pages, as --paginate emits
 // them), runs-<workflow>.json, jobs-<run>.json and log-<job>.txt. It honours
-// --jq by piping through jq, like the real gh. FAKE_GH_NO_LOGS makes every log
-// request fail.
+// --jq by piping through jq, like the real gh, and refuses job logs unless
+// --allow-escape-sequences is passed. FAKE_GH_NO_LOGS makes every log request
+// fail.
 const fakeReportGH = `#!/bin/bash
 S="$FAKE_STATE/report"
 echo "gh $*" >> "$FAKE_STATE/calls.log"
-path=""; filter=""
+path=""; filter=""; escapes=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	repos/*) path=${1%%\?*} ;;
 	--jq) filter=$2; shift ;;
+	--allow-escape-sequences) escapes=1 ;;
 	esac
 	shift
 done
@@ -36,6 +38,7 @@ case "$path" in
 */actions/runs/*/jobs) emit "$S/jobs-$(basename "$(dirname "$path")").json" ;;
 */actions/jobs/*/logs)
 	[ -n "$FAKE_GH_NO_LOGS" ] && { echo "HTTP 403" >&2; exit 1; }
+	[ -n "$escapes" ] || { echo "refusing logs with escape sequences; pass --allow-escape-sequences" >&2; exit 1; }
 	emit "$S/log-$(basename "$(dirname "$path")").txt"
 	;;
 *) echo "unexpected path $path" >&2; exit 1 ;;
