@@ -96,7 +96,7 @@ for spec in "${JOBS[@]}"; do
 			hit=null
 			logread=false
 			if [ "$(jq -r .restore <<<"$row")" -gt 0 ]; then
-				if gh api "repos/$REPO/actions/jobs/$id/logs" >"$TMP/log.txt" 2>"$TMP/logerr"; then
+				if gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$id/logs" >"$TMP/log.txt" 2>"$TMP/logerr"; then
 					logread=true
 					if grep -qi 'Cache restored from key' "$TMP/log.txt"; then
 						hit=true
